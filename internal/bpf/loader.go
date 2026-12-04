@@ -24,5 +24,5 @@ var (
 
 	// ErrNoBTF is returned when the kernel does not expose BTF type information.
 	ErrNoBTF = errors.New("kernel BTF not found at /sys/kernel/btf/vmlinux: tcplens needs a kernel built " +
-		"with CONFIG_DEBUG_INFO_BTF=y (see docs/troubleshooting.md)")
+		"with CONFIG_DEBUG_INFO_BTF=y (see docs/getting-started.md#troubleshooting)")
 )

@@ -12,8 +12,8 @@
 </div>
 
 > [!NOTE]
-> tcplens is in early development. The metrics below are the planned v0.1 contract and are being
-> built now. Star or watch the repo to follow progress.
+> tcplens is in early development. Retransmit metrics work today in standalone mode; the rest of
+> the table below is the planned v0.1 contract. Star or watch the repo to follow progress.
 
 ## Why tcplens?
 
@@ -33,7 +33,7 @@ tcplens answers it from the kernel, continuously, for every pod:
 
 | Metric | Answers |
 | --- | --- |
-| `tcplens_tcp_retransmits_total` | Which pods are losing packets, and to which peers? |
+| [`tcplens_tcp_retransmits_total`](docs/features/retransmits.md) | Which pods are losing packets, and to which peers? |
 | `tcplens_tcp_rtt_seconds` | What is the real network round-trip time between two workloads? |
 | `tcplens_tcp_connect_duration_seconds` | Is connection setup slow, refused or timing out? |
 | `tcplens_tcp_resets_total` | Who is resetting connections? |
@@ -41,7 +41,18 @@ tcplens answers it from the kernel, continuously, for every pod:
 
 ## Quick start
 
-Coming with v0.1:
+Run it on any Linux host with BTF (standalone mode):
+
+```bash
+git clone https://github.com/mehdi124/tcplens.git && cd tcplens
+make build
+sudo ./bin/tcplens-agent
+curl -s localhost:9890/metrics | grep ^tcplens_
+```
+
+See [Getting started](docs/getting-started.md) for configuration and a packet-loss demo.
+
+On Kubernetes, coming with v0.1:
 
 ```bash
 helm repo add tcplens https://mehdi124.github.io/tcplens
@@ -69,7 +80,7 @@ Kubernetes metadata.
 
 ## Roadmap
 
-- [ ] TCP retransmit counters on a single host
+- [x] TCP retransmit counters on a single host
 - [ ] RTT, connect latency, resets and connection churn
 - [ ] Pod and workload labels with bounded cardinality
 - [ ] Helm chart and Grafana dashboard
