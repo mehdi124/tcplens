@@ -90,8 +90,13 @@ grep -q "^tcplens_tcp_retransmits_total{.*port=\"${IPERF_PORT}\"" <<<"${metrics}
 grep -q '^tcplens_agent_collect_errors_total 0' <<<"${metrics}" || fail "collection errors reported"
 
 log "checking connection metrics"
-# A port nobody listens on: the connect is refused.
+# A port nobody listens on: the connect is refused. Also over IPv6 when loopback has ::1.
 curl -s --max-time 2 "http://127.0.0.1:${REFUSED_PORT}/" >/dev/null 2>&1 || true
+HAVE_IPV6=false
+if ip -6 addr show dev lo 2>/dev/null | grep -q '::1'; then
+	HAVE_IPV6=true
+	curl -s --max-time 2 "http://[::1]:${REFUSED_PORT}/" >/dev/null 2>&1 || true
+fi
 sleep 2
 metrics=$(scrape)
 grep -q "^tcplens_tcp_connections_opened_total{.*port=\"${IPERF_PORT}\",.*role=\"client\"" <<<"${metrics}" ||
@@ -104,6 +109,10 @@ grep -q "^tcplens_tcp_connect_duration_seconds_count{.*port=\"${IPERF_PORT}\",.*
 	fail "no successful connect latency for port ${IPERF_PORT}"
 grep -q "^tcplens_tcp_connect_duration_seconds_count{.*port=\"${REFUSED_PORT}\",.*result=\"refused\"" <<<"${metrics}" ||
 	fail "refused connect to port ${REFUSED_PORT} not counted"
+if [[ "${HAVE_IPV6}" == true ]]; then
+	grep -q "^tcplens_tcp_connect_duration_seconds_count{local_addr=\"::1\",port=\"${REFUSED_PORT}\",remote_addr=\"::1\",result=\"refused\"" <<<"${metrics}" ||
+		fail "refused IPv6 connect to [::1]:${REFUSED_PORT} not counted"
+fi
 grep -q "^tcplens_tcp_rtt_seconds_count{.*port=\"${IPERF_PORT}\"" <<<"${metrics}" ||
 	fail "no RTT samples for port ${IPERF_PORT}"
 grep -q "^tcplens_tcp_resets_total{direction=\"received\",.*port=\"${REFUSED_PORT}\"" <<<"${metrics}" ||

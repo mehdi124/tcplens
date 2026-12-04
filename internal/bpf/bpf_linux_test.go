@@ -4,6 +4,7 @@ package bpf
 
 import (
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"net/netip"
@@ -28,6 +29,44 @@ func requireBPF(t *testing.T) {
 	if os.Geteuid() != 0 {
 		t.Skip("eBPF tests need root")
 	}
+}
+
+// family is an address family the functional tests run over loopback.
+type family struct {
+	name    string
+	network string
+	listen  string
+	ip      netip.Addr
+}
+
+var families = []family{
+	{name: "ipv4", network: "tcp4", listen: "127.0.0.1:0", ip: netip.MustParseAddr("127.0.0.1")},
+	{name: "ipv6", network: "tcp6", listen: "[::1]:0", ip: netip.MustParseAddr("::1")},
+}
+
+// forEachModeAndFamily runs fn for every attach mode and address family.
+func forEachModeAndFamily(t *testing.T, fn func(*testing.T, *Programs, family)) {
+	t.Helper()
+	requireBPF(t)
+	for _, mode := range attachModes {
+		for _, fam := range families {
+			t.Run(string(mode)+"/"+fam.name, func(t *testing.T) {
+				requireFamily(t, fam)
+				fn(t, load(t, mode), fam)
+			})
+		}
+	}
+}
+
+// requireFamily skips the test if loopback has no address of the family (IPv6 can be disabled
+// in containers).
+func requireFamily(t *testing.T, fam family) {
+	t.Helper()
+	ln, err := net.Listen(fam.network, fam.listen)
+	if err != nil {
+		t.Skipf("%s loopback not available: %v", fam.name, err)
+	}
+	_ = ln.Close()
 }
 
 // attachModes are the hook types every functional test runs with.
@@ -127,13 +166,10 @@ func TestBPFRTTDisabled(t *testing.T) {
 }
 
 func TestBPFRTTMatchesInjectedDelay(t *testing.T) {
-	requireBPF(t)
-	for _, mode := range attachModes {
-		t.Run(string(mode), func(t *testing.T) { testBPFRTTMatchesInjectedDelay(t, load(t, mode)) })
-	}
+	forEachModeAndFamily(t, testBPFRTTMatchesInjectedDelay)
 }
 
-func testBPFRTTMatchesInjectedDelay(t *testing.T, p *Programs) {
+func testBPFRTTMatchesInjectedDelay(t *testing.T, p *Programs, fam family) {
 
 	// 10ms on loopback delays both directions: the RTT is about 20ms.
 	if out, err := exec.Command("tc", "qdisc", "add", "dev", "lo", "root", "netem", "delay", "10ms").CombinedOutput(); err != nil {
@@ -141,7 +177,7 @@ func testBPFRTTMatchesInjectedDelay(t *testing.T, p *Programs) {
 	}
 	t.Cleanup(func() { _ = exec.Command("tc", "qdisc", "del", "dev", "lo", "root").Run() })
 
-	ln, err := net.Listen("tcp4", "127.0.0.1:0")
+	ln, err := net.Listen(fam.network, fam.listen)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -156,7 +192,7 @@ func testBPFRTTMatchesInjectedDelay(t *testing.T, p *Programs) {
 	}()
 	port := uint16(ln.Addr().(*net.TCPAddr).Port)
 
-	conn, err := net.Dial("tcp4", ln.Addr().String())
+	conn, err := net.Dial(fam.network, ln.Addr().String())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -179,7 +215,7 @@ func testBPFRTTMatchesInjectedDelay(t *testing.T, p *Programs) {
 	}
 	var client hist.Hist
 	for _, h := range hists {
-		if h.Key.RemotePort == port {
+		if h.Key.RemotePort == port && h.Key.Remote == fam.ip {
 			client.Add(h.Value)
 		}
 	}
@@ -201,15 +237,12 @@ func testBPFRTTMatchesInjectedDelay(t *testing.T, p *Programs) {
 }
 
 func TestBPFCountsResets(t *testing.T) {
-	requireBPF(t)
-	for _, mode := range attachModes {
-		t.Run(string(mode), func(t *testing.T) { testBPFCountsResets(t, load(t, mode)) })
-	}
+	forEachModeAndFamily(t, testBPFCountsResets)
 }
 
-func testBPFCountsResets(t *testing.T, p *Programs) {
+func testBPFCountsResets(t *testing.T, p *Programs, fam family) {
 
-	ln, err := net.Listen("tcp4", "127.0.0.1:0")
+	ln, err := net.Listen(fam.network, fam.listen)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -223,7 +256,7 @@ func testBPFCountsResets(t *testing.T, p *Programs) {
 	}()
 	port := uint16(ln.Addr().(*net.TCPAddr).Port)
 
-	conn, err := net.Dial("tcp4", ln.Addr().String())
+	conn, err := net.Dial(fam.network, ln.Addr().String())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -246,6 +279,7 @@ func testBPFCountsResets(t *testing.T, p *Programs) {
 	var clientSent, serverReceived uint64
 	for _, c := range counts {
 		switch {
+		case c.Key.Remote != fam.ip:
 		case c.Key.RemotePort == port && flow.ResetDirection(c.Key.Tag) == flow.ResetSent:
 			clientSent += c.Value
 		case c.Key.LocalPort == port && flow.ResetDirection(c.Key.Tag) == flow.ResetReceived:
@@ -258,6 +292,51 @@ func testBPFCountsResets(t *testing.T, p *Programs) {
 		}
 		t.Errorf("client sent %d, server received %d resets; want 1 and 1", clientSent, serverReceived)
 	}
+}
+
+// TestBPFDualStackIsUnmapped checks that an IPv4 client of a dual-stack IPv6 listener is
+// reported with plain IPv4 addresses, not ::ffff:a.b.c.d.
+func TestBPFDualStackIsUnmapped(t *testing.T) {
+	requireBPF(t)
+	requireFamily(t, families[1])
+	p := load(t, AttachTPBTF)
+
+	ln, err := net.Listen("tcp", "[::]:0") // dual stack: accepts IPv4 as ::ffff:127.0.0.1
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = ln.Close() })
+	accepted := make(chan struct{})
+	go func() {
+		if c, err := ln.Accept(); err == nil {
+			_ = c.Close()
+		}
+		close(accepted)
+	}()
+	port := uint16(ln.Addr().(*net.TCPAddr).Port)
+
+	conn, err := net.Dial("tcp4", fmt.Sprintf("127.0.0.1:%d", port))
+	if err != nil {
+		t.Fatal(err)
+	}
+	<-accepted
+	_ = conn.Close()
+	time.Sleep(50 * time.Millisecond)
+
+	conns, err := p.Connections()
+	if err != nil {
+		t.Fatal(err)
+	}
+	loopback := netip.MustParseAddr("127.0.0.1")
+	for _, c := range conns {
+		if c.Key.LocalPort == port && flow.ConnEvent(c.Key.Tag) == flow.ConnOpened {
+			if c.Key.Local != loopback || c.Key.Remote != loopback {
+				t.Errorf("server side reported as %s, want plain IPv4 addresses", c.Key)
+			}
+			return
+		}
+	}
+	t.Errorf("no server-side open counted on port %d", port)
 }
 
 func TestBPFEnumsMatchGo(t *testing.T) {
@@ -285,15 +364,12 @@ func TestBPFEnumsMatchGo(t *testing.T) {
 }
 
 func TestBPFConnectLatencyAndConnections(t *testing.T) {
-	requireBPF(t)
-	for _, mode := range attachModes {
-		t.Run(string(mode), func(t *testing.T) { testBPFConnectLatencyAndConnections(t, load(t, mode)) })
-	}
+	forEachModeAndFamily(t, testBPFConnectLatencyAndConnections)
 }
 
-func testBPFConnectLatencyAndConnections(t *testing.T, p *Programs) {
+func testBPFConnectLatencyAndConnections(t *testing.T, p *Programs, fam family) {
 
-	ln, err := net.Listen("tcp4", "127.0.0.1:0")
+	ln, err := net.Listen(fam.network, fam.listen)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -310,7 +386,7 @@ func testBPFConnectLatencyAndConnections(t *testing.T, p *Programs) {
 
 	const dials = 3
 	for range dials {
-		c, err := net.Dial("tcp4", ln.Addr().String())
+		c, err := net.Dial(fam.network, ln.Addr().String())
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -320,7 +396,7 @@ func testBPFConnectLatencyAndConnections(t *testing.T, p *Programs) {
 
 	// A port nobody listens on: the kernel answers the SYN with a reset.
 	_ = ln.Close()
-	if c, err := net.Dial("tcp4", ln.Addr().String()); err == nil {
+	if c, err := net.Dial(fam.network, ln.Addr().String()); err == nil {
 		_ = c.Close()
 		t.Fatal("dial to a closed port succeeded")
 	}
@@ -332,7 +408,7 @@ func testBPFConnectLatencyAndConnections(t *testing.T, p *Programs) {
 	}
 	byResult := map[flow.ConnectResult]uint64{}
 	for _, h := range lat {
-		if h.Key.RemotePort == port {
+		if h.Key.RemotePort == port && h.Key.Remote == fam.ip && h.Key.Local == fam.ip {
 			byResult[flow.ConnectResult(h.Key.Tag)] += h.Value.Count()
 		}
 	}
@@ -365,13 +441,10 @@ func testBPFConnectLatencyAndConnections(t *testing.T, p *Programs) {
 }
 
 func TestBPFCountsRetransmitsUnderPacketLoss(t *testing.T) {
-	requireBPF(t)
-	for _, mode := range attachModes {
-		t.Run(string(mode), func(t *testing.T) { testBPFCountsRetransmitsUnderPacketLoss(t, load(t, mode)) })
-	}
+	forEachModeAndFamily(t, testBPFCountsRetransmitsUnderPacketLoss)
 }
 
-func testBPFCountsRetransmitsUnderPacketLoss(t *testing.T, p *Programs) {
+func testBPFCountsRetransmitsUnderPacketLoss(t *testing.T, p *Programs, fam family) {
 
 	// Drop 10% of packets on loopback so TCP has to retransmit. Loss applies to both directions,
 	// so higher rates can stall the connection in retransmit back-off for many seconds.
@@ -380,7 +453,7 @@ func testBPFCountsRetransmitsUnderPacketLoss(t *testing.T, p *Programs) {
 	}
 	t.Cleanup(func() { _ = exec.Command("tc", "qdisc", "del", "dev", "lo", "root").Run() })
 
-	ln, err := net.Listen("tcp4", "127.0.0.1:0")
+	ln, err := net.Listen(fam.network, fam.listen)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -396,12 +469,12 @@ func testBPFCountsRetransmitsUnderPacketLoss(t *testing.T, p *Programs) {
 	}()
 	serverPort := uint16(ln.Addr().(*net.TCPAddr).Port)
 
-	conn := dialWithRetry(t, ln.Addr().String())
+	conn := dialWithRetry(t, fam.network, ln.Addr().String())
 	t.Cleanup(func() { _ = conn.Close() })
 
 	payload := make([]byte, 64*1024)
 	deadline := time.Now().Add(20 * time.Second)
-	loopback := netip.MustParseAddr("127.0.0.1")
+	loopback := fam.ip
 
 	var counts []flow.Count
 	for time.Now().Before(deadline) {
@@ -429,11 +502,11 @@ func testBPFCountsRetransmitsUnderPacketLoss(t *testing.T, p *Programs) {
 }
 
 // dialWithRetry dials addr, retrying because the SYN itself may be dropped by netem.
-func dialWithRetry(t *testing.T, addr string) net.Conn {
+func dialWithRetry(t *testing.T, network, addr string) net.Conn {
 	t.Helper()
 	var lastErr error
 	for range 10 {
-		c, err := net.DialTimeout("tcp4", addr, 3*time.Second)
+		c, err := net.DialTimeout(network, addr, 3*time.Second)
 		if err == nil {
 			return c
 		}
