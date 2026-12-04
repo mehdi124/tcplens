@@ -5,3 +5,4 @@
 package bpf
 
 //go:generate go run github.com/cilium/ebpf/cmd/bpf2go -tags linux -target bpfel -type flow_key -cc clang -cflags "-O2 -g -Wall -Werror" retransmit ../../bpf/retransmit.bpf.c -- -I../../bpf -I../../bpf/headers
+//go:generate go run github.com/cilium/ebpf/cmd/bpf2go -tags linux -target bpfel -type hist -cc clang -cflags "-O2 -g -Wall -Werror" histtest ../../bpf/testing/hist_test.bpf.c -- -I../../bpf -I../../bpf/headers

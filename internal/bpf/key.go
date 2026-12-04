@@ -4,6 +4,7 @@ import (
 	"net/netip"
 
 	"github.com/mehdi124/tcplens/internal/flow"
+	"github.com/mehdi124/tcplens/internal/hist"
 )
 
 // Address families as stored in flow_key.family (see bpf/common.h).
@@ -40,6 +41,16 @@ func sumPerCPU(values []uint64) uint64 {
 	var total uint64
 	for _, v := range values {
 		total += v
+	}
+	return total
+}
+
+// sumHists adds up the per-CPU histograms of one map entry. Kernel struct hist has the same
+// memory layout as hist.Hist, so map values are read straight into it.
+func sumHists(values []hist.Hist) hist.Hist {
+	var total hist.Hist
+	for _, v := range values {
+		total.Add(v)
 	}
 	return total
 }

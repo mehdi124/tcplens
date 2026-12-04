@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/mehdi124/tcplens/internal/flow"
+	"github.com/mehdi124/tcplens/internal/hist"
 )
 
 func addr16(s string) [16]byte {
@@ -69,5 +70,16 @@ func TestSumPerCPU(t *testing.T) {
 	}
 	if got := sumPerCPU([]uint64{1, 0, 5, 2}); got != 8 {
 		t.Errorf("sumPerCPU = %d, want 8", got)
+	}
+}
+
+func TestSumHists(t *testing.T) {
+	var a, b hist.Hist
+	a.Record(5)
+	b.Record(5)
+	b.Record(900)
+	got := sumHists([]hist.Hist{a, b, {}})
+	if got.Count() != 3 || got.SumMicros != 910 || got.Slots[2] != 2 {
+		t.Errorf("sumHists = %+v", got)
 	}
 }
