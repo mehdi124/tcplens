@@ -30,9 +30,9 @@ func TestKeyString(t *testing.T) {
 	k := Key{
 		Local: netip.MustParseAddr("10.0.0.1"), LocalPort: 41000,
 		Remote: netip.MustParseAddr("2001:db8::1"), RemotePort: 443,
-		State: StateEstablished,
+		Tag: uint8(StateEstablished),
 	}
-	want := "10.0.0.1:41000 -> [2001:db8::1]:443 (ESTABLISHED)"
+	want := "10.0.0.1:41000 -> [2001:db8::1]:443 [1]"
 	if got := k.String(); got != want {
 		t.Errorf("String() = %q, want %q", got, want)
 	}
@@ -114,5 +114,18 @@ func TestLoadEphemeralRange(t *testing.T) {
 	}
 	if _, err := LoadEphemeralRange(path); err == nil {
 		t.Error("invalid file: expected an error")
+	}
+}
+
+func TestConnectResultString(t *testing.T) {
+	tests := map[ConnectResult]string{
+		ConnectOK: "ok", ConnectRefused: "refused", ConnectTimeout: "timeout",
+		ConnectUnreachable: "unreachable", ConnectCanceled: "canceled", ConnectError: "error",
+		0: "error", 99: "error",
+	}
+	for r, want := range tests {
+		if got := r.String(); got != want {
+			t.Errorf("ConnectResult(%d) = %q, want %q", r, got, want)
+		}
 	}
 }

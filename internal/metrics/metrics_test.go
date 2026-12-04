@@ -13,6 +13,7 @@ import (
 
 	"github.com/mehdi124/tcplens/internal/collector"
 	"github.com/mehdi124/tcplens/internal/flow"
+	"github.com/mehdi124/tcplens/internal/hist"
 	"github.com/mehdi124/tcplens/internal/version"
 )
 
@@ -94,4 +95,59 @@ func TestHandlerServesAllMetrics(t *testing.T) {
 	for _, p := range problems {
 		t.Errorf("lint %s: %s", p.Metric, p.Text)
 	}
+}
+
+func TestConnections(t *testing.T) {
+	m := newTestMetrics()
+	l := collector.FlowLabels{LocalAddr: "10.0.0.2", RemoteAddr: "10.0.0.9", Port: 5432, Role: flow.RoleServer}
+	m.AddConnectionsOpened(l, 4)
+	m.AddConnectionsClosed(l, 3)
+
+	want := `
+# HELP tcplens_tcp_connections_closed_total Established TCP connections that ended, by local and remote address, service port and local role.
+# TYPE tcplens_tcp_connections_closed_total counter
+tcplens_tcp_connections_closed_total{local_addr="10.0.0.2",port="5432",remote_addr="10.0.0.9",role="server"} 3
+# HELP tcplens_tcp_connections_opened_total TCP connections that completed the handshake, by local and remote address, service port and local role.
+# TYPE tcplens_tcp_connections_opened_total counter
+tcplens_tcp_connections_opened_total{local_addr="10.0.0.2",port="5432",remote_addr="10.0.0.9",role="server"} 4
+`
+	if err := testutil.GatherAndCompare(m.Registry(), strings.NewReader(want),
+		"tcplens_tcp_connections_opened_total", "tcplens_tcp_connections_closed_total"); err != nil {
+		t.Error(err)
+	}
+}
+
+func TestConnectLatency(t *testing.T) {
+	m := newTestMetrics()
+	l := collector.ConnectLabels{LocalAddr: "10.0.0.1", RemoteAddr: "10.0.0.2", Port: 443, Result: "ok"}
+	var a, b hist.Hist
+	a.Record(3)        // le 4µs
+	b.Record(1500)     // le 2.048ms
+	b.Record(20 << 20) // above the last bound: only in +Inf
+	m.ObserveConnectLatency(l, a)
+	m.ObserveConnectLatency(l, b)
+
+	body := scrape(t, m)
+	for _, want := range []string{
+		`tcplens_tcp_connect_duration_seconds_bucket{local_addr="10.0.0.1",port="443",remote_addr="10.0.0.2",result="ok",le="2e-06"} 0`,
+		`tcplens_tcp_connect_duration_seconds_bucket{local_addr="10.0.0.1",port="443",remote_addr="10.0.0.2",result="ok",le="4e-06"} 1`,
+		`tcplens_tcp_connect_duration_seconds_bucket{local_addr="10.0.0.1",port="443",remote_addr="10.0.0.2",result="ok",le="0.002048"} 2`,
+		`tcplens_tcp_connect_duration_seconds_bucket{local_addr="10.0.0.1",port="443",remote_addr="10.0.0.2",result="ok",le="+Inf"} 3`,
+		`tcplens_tcp_connect_duration_seconds_count{local_addr="10.0.0.1",port="443",remote_addr="10.0.0.2",result="ok"} 3`,
+		`tcplens_tcp_connect_duration_seconds_sum{local_addr="10.0.0.1",port="443",remote_addr="10.0.0.2",result="ok"} 20.973023`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("/metrics missing %q", want)
+		}
+	}
+	if problems, err := testutil.GatherAndLint(m.Registry()); err != nil || len(problems) > 0 {
+		t.Errorf("lint: %v %v", problems, err)
+	}
+}
+
+func scrape(t *testing.T, m *Metrics) string {
+	t.Helper()
+	rec := httptest.NewRecorder()
+	m.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/metrics", nil))
+	return rec.Body.String()
 }

@@ -3,6 +3,7 @@
 package bpf
 
 import (
+	"errors"
 	"io"
 	"net"
 	"net/netip"
@@ -39,12 +40,126 @@ func TestBPFLoadAndAttach(t *testing.T) {
 		}
 	})
 
-	info := p.Info()
-	if len(info) != 1 || info[0].Hook != "tcp:tcp_retransmit_skb" || info[0].AttachType != "tp_btf" {
-		t.Errorf("Info() = %+v", info)
+	if f := p.Failures(); len(f) > 0 {
+		t.Errorf("Failures() = %v, want none", f)
+	}
+	hooks := map[string]string{}
+	for _, i := range p.Info() {
+		hooks[i.Hook] = i.AttachType
+	}
+	for _, want := range []string{"tcp:tcp_retransmit_skb", "sock:inet_sock_set_state"} {
+		if hooks[want] != "tp_btf" {
+			t.Errorf("hook %s not attached as tp_btf: %v", want, hooks)
+		}
 	}
 	if _, err := p.Retransmits(); err != nil {
 		t.Errorf("Retransmits() on a fresh map: %v", err)
+	}
+	if _, err := p.Connections(); err != nil {
+		t.Errorf("Connections() on a fresh map: %v", err)
+	}
+	if _, err := p.ConnectLatency(); err != nil {
+		t.Errorf("ConnectLatency() on a fresh map: %v", err)
+	}
+}
+
+func TestBPFEnumsMatchGo(t *testing.T) {
+	results := map[flow.ConnectResult]connectConnectResult{
+		flow.ConnectOK:          connectConnectResultCONNECT_OK,
+		flow.ConnectRefused:     connectConnectResultCONNECT_REFUSED,
+		flow.ConnectTimeout:     connectConnectResultCONNECT_TIMEOUT,
+		flow.ConnectUnreachable: connectConnectResultCONNECT_UNREACHABLE,
+		flow.ConnectCanceled:    connectConnectResultCONNECT_CANCELED,
+		flow.ConnectError:       connectConnectResultCONNECT_ERROR,
+	}
+	for g, c := range results {
+		if uint32(g) != uint32(c) {
+			t.Errorf("flow.ConnectResult %s = %d, C value %d", g, g, c)
+		}
+	}
+	if uint32(flow.ConnOpened) != uint32(connectConnEventCONN_OPENED) ||
+		uint32(flow.ConnClosed) != uint32(connectConnEventCONN_CLOSED) {
+		t.Error("flow.ConnEvent does not match enum conn_event")
+	}
+}
+
+func TestBPFConnectLatencyAndConnections(t *testing.T) {
+	requireBPF(t)
+
+	p, err := Load(Options{MaxFlows: 1024})
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	t.Cleanup(func() { _ = p.Close() })
+
+	ln, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	go func() {
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			_ = c.Close()
+		}
+	}()
+	port := uint16(ln.Addr().(*net.TCPAddr).Port)
+
+	const dials = 3
+	for range dials {
+		c, err := net.Dial("tcp4", ln.Addr().String())
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, _ = c.Read(make([]byte, 1)) // wait for the server to close
+		_ = c.Close()
+	}
+
+	// A port nobody listens on: the kernel answers the SYN with a reset.
+	_ = ln.Close()
+	if c, err := net.Dial("tcp4", ln.Addr().String()); err == nil {
+		_ = c.Close()
+		t.Fatal("dial to a closed port succeeded")
+	}
+	time.Sleep(100 * time.Millisecond)
+
+	lat, err := p.ConnectLatency()
+	if err != nil {
+		t.Fatal(err)
+	}
+	byResult := map[flow.ConnectResult]uint64{}
+	for _, h := range lat {
+		if h.Key.RemotePort == port {
+			byResult[flow.ConnectResult(h.Key.Tag)] += h.Value.Count()
+		}
+	}
+	if byResult[flow.ConnectOK] != dials || byResult[flow.ConnectRefused] != 1 {
+		t.Errorf("connect latency by result = %v, want %d ok and 1 refused", byResult, dials)
+	}
+
+	conns, err := p.Connections()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var clientOpened, serverOpened, closed uint64
+	for _, c := range conns {
+		switch {
+		case c.Key.RemotePort == port && flow.ConnEvent(c.Key.Tag) == flow.ConnOpened:
+			clientOpened += c.Value
+		case c.Key.LocalPort == port && flow.ConnEvent(c.Key.Tag) == flow.ConnOpened:
+			serverOpened += c.Value
+		case (c.Key.RemotePort == port || c.Key.LocalPort == port) && flow.ConnEvent(c.Key.Tag) == flow.ConnClosed:
+			closed += c.Value
+		}
+	}
+	if clientOpened != dials || serverOpened != dials || closed != 2*dials {
+		for _, c := range conns {
+			t.Logf("seen: %s = %d", c.Key, c.Value)
+		}
+		t.Errorf("opened client=%d server=%d closed=%d, want %d, %d, %d",
+			clientOpened, serverOpened, closed, dials, dials, 2*dials)
 	}
 }
 
@@ -57,8 +172,9 @@ func TestBPFCountsRetransmitsUnderPacketLoss(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = p.Close() })
 
-	// Drop 30% of packets on loopback so TCP has to retransmit.
-	if out, err := exec.Command("tc", "qdisc", "add", "dev", "lo", "root", "netem", "loss", "30%").CombinedOutput(); err != nil {
+	// Drop 10% of packets on loopback so TCP has to retransmit. Loss applies to both directions,
+	// so higher rates can stall the connection in retransmit back-off for many seconds.
+	if out, err := exec.Command("tc", "qdisc", "add", "dev", "lo", "root", "netem", "loss", "10%").CombinedOutput(); err != nil {
 		t.Skipf("tc netem not available: %v: %s", err, out)
 	}
 	t.Cleanup(func() { _ = exec.Command("tc", "qdisc", "del", "dev", "lo", "root").Run() })
@@ -84,12 +200,13 @@ func TestBPFCountsRetransmitsUnderPacketLoss(t *testing.T) {
 
 	payload := make([]byte, 64*1024)
 	deadline := time.Now().Add(20 * time.Second)
-	_ = conn.SetWriteDeadline(deadline)
 	loopback := netip.MustParseAddr("127.0.0.1")
 
 	var counts []flow.Count
 	for time.Now().Before(deadline) {
-		if _, err := conn.Write(payload); err != nil {
+		// A write may block while TCP backs off; that is fine, keep checking the counters.
+		_ = conn.SetWriteDeadline(time.Now().Add(time.Second))
+		if _, err := conn.Write(payload); err != nil && !errors.Is(err, os.ErrDeadlineExceeded) {
 			t.Fatalf("write: %v", err)
 		}
 		counts, err = p.Retransmits()

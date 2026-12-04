@@ -10,6 +10,23 @@
 
 #define AF_INET 2
 #define AF_INET6 10
+#define IPPROTO_TCP 6
+
+/* TCP states (include/net/tcp_states.h). */
+enum {
+	TCP_ESTABLISHED = 1,
+	TCP_SYN_SENT,
+	TCP_SYN_RECV,
+	TCP_FIN_WAIT1,
+	TCP_FIN_WAIT2,
+	TCP_TIME_WAIT,
+	TCP_CLOSE,
+	TCP_CLOSE_WAIT,
+	TCP_LAST_ACK,
+	TCP_LISTEN,
+	TCP_CLOSING,
+	TCP_NEW_SYN_RECV,
+};
 
 /* Default size of per-flow maps. User space overrides it before loading. */
 #define TCPLENS_MAX_FLOWS 65536
@@ -18,6 +35,10 @@
  * A TCP flow as seen from the local socket. Addresses are stored in network byte order; IPv4
  * addresses use the first 4 bytes. Ports are in host byte order. The padding is explicit so
  * the key hashes the same on every architecture.
+ *
+ * tag is a per-map attribute that splits a flow further: the TCP state for retransmits, the
+ * result for connect latency, the event for connection counters and the direction for resets.
+ * flow_key_from_sock sets it to the socket state.
  */
 struct flow_key {
 	__u8 saddr[16];
@@ -25,7 +46,7 @@ struct flow_key {
 	__u16 lport;
 	__u16 rport;
 	__u8 family;
-	__u8 state;
+	__u8 tag;
 	__u8 _pad[2];
 };
 
@@ -50,8 +71,14 @@ static __always_inline int flow_key_from_sock(struct sock *sk, struct flow_key *
 
 	key->family = (__u8)family;
 	key->lport = BPF_CORE_READ(sk, __sk_common.skc_num);
+	/*
+	 * The kernel releases the local port (skc_num = 0) before it reports the move to CLOSE.
+	 * inet_sport still holds it.
+	 */
+	if (key->lport == 0)
+		key->lport = bpf_ntohs(BPF_CORE_READ((struct inet_sock *)sk, inet_sport));
 	key->rport = bpf_ntohs(BPF_CORE_READ(sk, __sk_common.skc_dport));
-	key->state = BPF_CORE_READ(sk, __sk_common.skc_state);
+	key->tag = BPF_CORE_READ(sk, __sk_common.skc_state);
 	return 0;
 }
 

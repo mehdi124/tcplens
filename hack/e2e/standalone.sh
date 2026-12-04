@@ -2,13 +2,15 @@
 # End-to-end test of the agent in standalone mode against the running kernel.
 #
 # It starts the agent, injects packet loss on the loopback interface with tc netem, drives TCP
-# traffic with iperf3 and checks that tcplens_tcp_retransmits_total rises. Needs root, tc,
+# traffic with iperf3 and checks that retransmits, connection counters and connect latency
+# (including a refused connect) are exported. Needs root, tc,
 # iperf3 and curl. Usage: hack/e2e/standalone.sh [path/to/tcplens-agent]
 set -euo pipefail
 
 AGENT=${1:-bin/tcplens-agent}
 PORT=${TCPLENS_E2E_PORT:-19890}
 IPERF_PORT=${TCPLENS_E2E_IPERF_PORT:-15201}
+REFUSED_PORT=${TCPLENS_E2E_REFUSED_PORT:-15999}
 LOSS=${TCPLENS_E2E_LOSS:-20%}
 BASE="http://127.0.0.1:${PORT}"
 WORK=$(mktemp -d)
@@ -77,6 +79,22 @@ log "retransmits after traffic: ${after}"
 curl -sf "${BASE}/metrics" | grep -q "^tcplens_tcp_retransmits_total{.*port=\"${IPERF_PORT}\"" ||
 	fail "no series for the iperf3 port ${IPERF_PORT}"
 curl -sf "${BASE}/metrics" | grep -q '^tcplens_agent_collect_errors_total 0' || fail "collection errors reported"
+
+log "checking connection metrics"
+# A port nobody listens on: the connect is refused.
+curl -s --max-time 2 "http://127.0.0.1:${REFUSED_PORT}/" >/dev/null 2>&1 || true
+sleep 2
+metrics=$(curl -sf "${BASE}/metrics")
+grep -q "^tcplens_tcp_connections_opened_total{.*port=\"${IPERF_PORT}\",.*role=\"client\"" <<<"${metrics}" ||
+	fail "no client connections opened to port ${IPERF_PORT}"
+grep -q "^tcplens_tcp_connections_opened_total{.*port=\"${IPERF_PORT}\",.*role=\"server\"" <<<"${metrics}" ||
+	fail "no server connections opened on port ${IPERF_PORT}"
+grep -q "^tcplens_tcp_connections_closed_total{.*port=\"${IPERF_PORT}\"" <<<"${metrics}" ||
+	fail "no connections closed on port ${IPERF_PORT}"
+grep -q "^tcplens_tcp_connect_duration_seconds_count{.*port=\"${IPERF_PORT}\",.*result=\"ok\"" <<<"${metrics}" ||
+	fail "no successful connect latency for port ${IPERF_PORT}"
+grep -q "^tcplens_tcp_connect_duration_seconds_count{.*port=\"${REFUSED_PORT}\",.*result=\"refused\"" <<<"${metrics}" ||
+	fail "refused connect to port ${REFUSED_PORT} not counted"
 
 log "stopping agent"
 kill -TERM "${AGENT_PID}"

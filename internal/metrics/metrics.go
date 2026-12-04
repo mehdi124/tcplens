@@ -12,10 +12,13 @@ import (
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 
 	"github.com/mehdi124/tcplens/internal/collector"
+	"github.com/mehdi124/tcplens/internal/hist"
 	"github.com/mehdi124/tcplens/internal/version"
 )
 
 const namespace = "tcplens"
+
+var flowLabelNames = []string{"local_addr", "remote_addr", "port", "role"}
 
 // Program describes one attached eBPF program.
 type Program struct {
@@ -28,6 +31,9 @@ type Program struct {
 type Metrics struct {
 	registry        *prometheus.Registry
 	retransmits     *prometheus.CounterVec
+	opened          *prometheus.CounterVec
+	closed          *prometheus.CounterVec
+	connectDuration *histVec
 	collectErrors   prometheus.Counter
 	collectDuration prometheus.Histogram
 	programInfo     *prometheus.GaugeVec
@@ -43,6 +49,23 @@ func New(info version.Info, kernel string) *Metrics {
 			Name:      "retransmits_total",
 			Help:      "TCP segments retransmitted, by local and remote address, service port, local role and TCP state.",
 		}, []string{"local_addr", "remote_addr", "port", "role", "state"}),
+		opened: prometheus.NewCounterVec(prometheus.CounterOpts{
+			Namespace: namespace,
+			Subsystem: "tcp",
+			Name:      "connections_opened_total",
+			Help:      "TCP connections that completed the handshake, by local and remote address, service port and local role.",
+		}, flowLabelNames),
+		closed: prometheus.NewCounterVec(prometheus.CounterOpts{
+			Namespace: namespace,
+			Subsystem: "tcp",
+			Name:      "connections_closed_total",
+			Help:      "Established TCP connections that ended, by local and remote address, service port and local role.",
+		}, flowLabelNames),
+		connectDuration: newHistVec(
+			prometheus.BuildFQName(namespace, "tcp", "connect_duration_seconds"),
+			"Time from connect() to the end of the TCP handshake, by local and remote address, remote port and result.",
+			[]string{"local_addr", "remote_addr", "port", "result"},
+		),
 		collectErrors: prometheus.NewCounter(prometheus.CounterOpts{
 			Namespace: namespace,
 			Subsystem: "agent",
@@ -73,7 +96,7 @@ func New(info version.Info, kernel string) *Metrics {
 	buildInfo.WithLabelValues(info.Version, info.Commit, info.GoVersion, info.Platform, kernel).Set(1)
 
 	m.registry.MustRegister(
-		m.retransmits, m.collectErrors, m.collectDuration, m.programInfo, buildInfo,
+		m.retransmits, m.opened, m.closed, m.connectDuration, m.collectErrors, m.collectDuration, m.programInfo, buildInfo,
 		collectors.NewGoCollector(),
 		collectors.NewProcessCollector(collectors.ProcessCollectorOpts{}),
 	)
@@ -100,6 +123,25 @@ func (m *Metrics) SetPrograms(programs []Program) {
 func (m *Metrics) AddRetransmits(l collector.RetransmitLabels, delta uint64) {
 	m.retransmits.WithLabelValues(l.LocalAddr, l.RemoteAddr, strconv.Itoa(int(l.Port)), string(l.Role), l.State).
 		Add(float64(delta))
+}
+
+// AddConnectionsOpened implements collector.Sink.
+func (m *Metrics) AddConnectionsOpened(l collector.FlowLabels, delta uint64) {
+	m.opened.WithLabelValues(flowLabelValues(l)...).Add(float64(delta))
+}
+
+// AddConnectionsClosed implements collector.Sink.
+func (m *Metrics) AddConnectionsClosed(l collector.FlowLabels, delta uint64) {
+	m.closed.WithLabelValues(flowLabelValues(l)...).Add(float64(delta))
+}
+
+// ObserveConnectLatency implements collector.Sink.
+func (m *Metrics) ObserveConnectLatency(l collector.ConnectLabels, delta hist.Hist) {
+	m.connectDuration.add(delta, l.LocalAddr, l.RemoteAddr, strconv.Itoa(int(l.Port)), l.Result)
+}
+
+func flowLabelValues(l collector.FlowLabels) []string {
+	return []string{l.LocalAddr, l.RemoteAddr, strconv.Itoa(int(l.Port)), string(l.Role)}
 }
 
 // ObserveCollect implements collector.Sink.

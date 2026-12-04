@@ -74,7 +74,16 @@ struct sock_common {
 
 struct sock {
 	struct sock_common __sk_common;
+	int sk_err;
+	__u16 sk_protocol; /* a bitfield before Linux 5.6; tcplens needs 5.8+ */
 };
+
+struct inet_sock {
+	struct sock sk;
+	__be16 inet_sport;
+};
+
+struct sk_buff;
 
 #pragma clang attribute pop
 

@@ -11,14 +11,42 @@ import (
 	"time"
 
 	"github.com/mehdi124/tcplens/internal/flow"
+	"github.com/mehdi124/tcplens/internal/hist"
 )
 
-// fakeSource returns one prepared result per call; the last result repeats.
+// fakeSource returns one prepared result per collection; the last result repeats.
 type fakeSource struct {
 	mu      sync.Mutex
 	results [][]flow.Count
 	errs    []error
 	calls   int
+
+	conns   [][]flow.Count
+	latency [][]flow.HistCount
+	connErr error
+}
+
+// current returns the index of the collection in progress for a list of n results.
+func (f *fakeSource) current(n int) int {
+	return min(max(f.calls-1, 0), n-1)
+}
+
+func (f *fakeSource) Connections() ([]flow.Count, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.connErr != nil || len(f.conns) == 0 {
+		return nil, f.connErr
+	}
+	return f.conns[f.current(len(f.conns))], nil
+}
+
+func (f *fakeSource) ConnectLatency() ([]flow.HistCount, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if len(f.latency) == 0 {
+		return nil, nil
+	}
+	return f.latency[f.current(len(f.latency))], nil
 }
 
 func (f *fakeSource) Retransmits() ([]flow.Count, error) {
@@ -44,9 +72,39 @@ type fakeSink struct {
 	totals   map[RetransmitLabels]uint64
 	adds     int
 	observed []error
+	opened   map[FlowLabels]uint64
+	closed   map[FlowLabels]uint64
+	latency  map[ConnectLabels]hist.Hist
 }
 
-func newFakeSink() *fakeSink { return &fakeSink{totals: map[RetransmitLabels]uint64{}} }
+func newFakeSink() *fakeSink {
+	return &fakeSink{
+		totals:  map[RetransmitLabels]uint64{},
+		opened:  map[FlowLabels]uint64{},
+		closed:  map[FlowLabels]uint64{},
+		latency: map[ConnectLabels]hist.Hist{},
+	}
+}
+
+func (s *fakeSink) AddConnectionsOpened(l FlowLabels, d uint64) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.opened[l] += d
+}
+
+func (s *fakeSink) AddConnectionsClosed(l FlowLabels, d uint64) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.closed[l] += d
+}
+
+func (s *fakeSink) ObserveConnectLatency(l ConnectLabels, d hist.Hist) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	h := s.latency[l]
+	h.Add(d)
+	s.latency[l] = h
+}
 
 func (s *fakeSink) AddRetransmits(l RetransmitLabels, d uint64) {
 	s.mu.Lock()
@@ -68,7 +126,7 @@ var (
 )
 
 func clientFlow(localPort uint16) flow.Key {
-	return flow.Key{Local: client, Remote: server, LocalPort: localPort, RemotePort: 443, State: flow.StateEstablished}
+	return flow.Key{Local: client, Remote: server, LocalPort: localPort, RemotePort: 443, Tag: uint8(flow.StateEstablished)}
 }
 
 func httpsLabels() RetransmitLabels {
@@ -108,7 +166,7 @@ func TestCollectDeltas(t *testing.T) {
 func TestCollectLabels(t *testing.T) {
 	serverSide := flow.Key{
 		Local: netip.MustParseAddr("2001:db8::10"), Remote: netip.MustParseAddr("2001:db8::20"),
-		LocalPort: 5432, RemotePort: 51000, State: flow.StateFinWait1,
+		LocalPort: 5432, RemotePort: 51000, Tag: uint8(flow.StateFinWait1),
 	}
 	src := &fakeSource{results: [][]flow.Count{{{Key: serverSide, Value: 1}}}}
 	sink := newFakeSink()
@@ -123,7 +181,7 @@ func TestCollectLabels(t *testing.T) {
 
 func TestCollectCustomEphemeralRange(t *testing.T) {
 	// With a 1024-2048 ephemeral range, local port 1500 is the client side.
-	k := flow.Key{Local: client, Remote: server, LocalPort: 1500, RemotePort: 40000, State: flow.StateEstablished}
+	k := flow.Key{Local: client, Remote: server, LocalPort: 1500, RemotePort: 40000, Tag: uint8(flow.StateEstablished)}
 	src := &fakeSource{results: [][]flow.Count{{{Key: k, Value: 1}}}}
 	sink := newFakeSink()
 	c := New(src, sink, Config{Logger: quietLog, Ports: flow.EphemeralRange{Low: 1024, High: 2048}})
@@ -209,5 +267,86 @@ func TestRunLogsErrorsAndContinues(t *testing.T) {
 	c.Run(ctx)
 	if src.Calls() < 4 {
 		t.Errorf("source called %d times, want collection to continue after errors", src.Calls())
+	}
+}
+
+func connKey(localPort uint16, ev flow.ConnEvent) flow.Key {
+	return flow.Key{Local: client, Remote: server, LocalPort: localPort, RemotePort: 443, Tag: uint8(ev)}
+}
+
+func TestCollectConnections(t *testing.T) {
+	src := &fakeSource{
+		results: [][]flow.Count{nil},
+		conns: [][]flow.Count{
+			{{Key: connKey(40001, flow.ConnOpened), Value: 1}, {Key: connKey(40002, flow.ConnOpened), Value: 1}},
+			{
+				{Key: connKey(40001, flow.ConnOpened), Value: 1}, {Key: connKey(40002, flow.ConnOpened), Value: 1},
+				{Key: connKey(40001, flow.ConnClosed), Value: 1},
+				{Key: connKey(40003, 99), Value: 5}, // unknown event: ignored
+			},
+		},
+	}
+	sink := newFakeSink()
+	c := New(src, sink, Config{Logger: quietLog})
+	for i := 0; i < 2; i++ {
+		if err := c.Collect(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	want := FlowLabels{LocalAddr: "10.0.0.1", RemoteAddr: "10.0.0.2", Port: 443, Role: flow.RoleClient}
+	if sink.opened[want] != 2 || sink.closed[want] != 1 || len(sink.opened) != 1 || len(sink.closed) != 1 {
+		t.Errorf("opened = %v, closed = %v", sink.opened, sink.closed)
+	}
+}
+
+func TestCollectConnectLatency(t *testing.T) {
+	ok := flow.Key{Local: client, Remote: server, LocalPort: 40001, RemotePort: 8080, Tag: uint8(flow.ConnectOK)}
+	refused := flow.Key{Local: client, Remote: server, LocalPort: 40002, RemotePort: 8080, Tag: uint8(flow.ConnectRefused)}
+	var h1, h2, h3 hist.Hist
+	h1.Record(1000)
+	h2 = h1
+	h2.Record(3000)
+	h3.Record(50) // smaller than h2: the entry was evicted and re-created
+
+	src := &fakeSource{
+		results: [][]flow.Count{nil},
+		latency: [][]flow.HistCount{
+			{{Key: ok, Value: h1}, {Key: refused, Value: h1}},
+			{{Key: ok, Value: h2}, {Key: refused, Value: h1}},
+			{{Key: ok, Value: h3}},
+		},
+	}
+	sink := newFakeSink()
+	c := New(src, sink, Config{Logger: quietLog})
+	for i := 0; i < 3; i++ {
+		if err := c.Collect(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	okLabels := ConnectLabels{LocalAddr: "10.0.0.1", RemoteAddr: "10.0.0.2", Port: 8080, Result: "ok"}
+	refusedLabels := ConnectLabels{LocalAddr: "10.0.0.1", RemoteAddr: "10.0.0.2", Port: 8080, Result: "refused"}
+	if got := sink.latency[okLabels]; got.Count() != 3 || got.SumMicros != 4050 {
+		t.Errorf("ok latency = %+v, want 3 values summing to 4050us", got)
+	}
+	if got := sink.latency[refusedLabels]; got.Count() != 1 {
+		t.Errorf("refused latency = %+v, want 1 value", got)
+	}
+}
+
+func TestCollectPartialFailure(t *testing.T) {
+	boom := errors.New("connections map gone")
+	src := &fakeSource{results: [][]flow.Count{{{Key: clientFlow(40001), Value: 2}}}, connErr: boom}
+	sink := newFakeSink()
+	c := New(src, sink, Config{Logger: quietLog})
+
+	err := c.Collect()
+	if !errors.Is(err, boom) {
+		t.Fatalf("error = %v, want %v", err, boom)
+	}
+	if sink.totals[httpsLabels()] != 2 {
+		t.Error("retransmits were not emitted when another map failed")
+	}
+	if c.Ready() {
+		t.Error("Ready() = true with a failing map")
 	}
 }

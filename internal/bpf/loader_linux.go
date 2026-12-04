@@ -12,16 +12,66 @@ import (
 	"github.com/cilium/ebpf/rlimit"
 
 	"github.com/mehdi124/tcplens/internal/flow"
+	"github.com/mehdi124/tcplens/internal/hist"
 )
+
+// The generated key types must stay identical to rawFlowKey; these conversions fail to compile
+// if a C struct changes without the Go side.
+var (
+	_ = rawFlowKey(retransmitFlowKey{})
+	_ = rawFlowKey(connectFlowKey{})
+	_ = hist.Hist{Slots: connectHist{}.Slots, SumMicros: connectHist{}.SumUs}
+)
+
+// hook is one way to attach a program.
+type hook struct {
+	program    string // program name in the object
+	target     string // tracepoint or kernel function, as exported in program info
+	attachType string // "tp_btf" or "fentry"
+}
+
+// feature is one object file: its maps and the programs to attach.
+type feature struct {
+	name     string
+	spec     func() (*ebpf.CollectionSpec, error)
+	flowMaps []string // maps sized by Options.MaxFlows
+	// attach lists the attachment points. Each needs one program, tried in order until one loads
+	// and attaches.
+	attach [][]hook
+}
+
+func features() []feature {
+	return []feature{
+		{
+			name:     FeatureRetransmits,
+			spec:     loadRetransmit,
+			flowMaps: []string{"retransmits"},
+			attach: [][]hook{{
+				{program: "handle_retransmit", target: "tcp:tcp_retransmit_skb", attachType: "tp_btf"},
+			}},
+		},
+		{
+			name:     FeatureConnections,
+			spec:     loadConnect,
+			flowMaps: []string{"connect_start", "connect_latency", "connections"},
+			attach: [][]hook{{
+				{program: "handle_set_state", target: "sock:inet_sock_set_state", attachType: "tp_btf"},
+			}},
+		},
+	}
+}
 
 // Programs holds the loaded eBPF objects and their kernel attachments.
 type Programs struct {
-	retransmit retransmitObjects
-	links      []link.Link
-	info       []ProgramInfo
+	maps     map[string]*ebpf.Map // every map of every loaded feature, by name
+	progs    []*ebpf.Program
+	links    []link.Link
+	info     []ProgramInfo
+	failures []FeatureError
 }
 
-// Load checks kernel support, loads all programs and attaches them. Call Close to detach.
+// Load checks kernel support, then loads and attaches every feature it can. A feature that
+// fails is reported by Failures; Load only fails if no feature works. Call Close to detach.
 func Load(opts Options) (_ *Programs, err error) {
 	opts = opts.withDefaults()
 
@@ -33,30 +83,126 @@ func Load(opts Options) (_ *Programs, err error) {
 		return nil, fmt.Errorf("remove memlock limit: %w", err)
 	}
 
-	p := &Programs{}
+	p := &Programs{maps: map[string]*ebpf.Map{}}
 	defer func() {
 		if err != nil {
 			_ = p.Close()
 		}
 	}()
 
-	spec, err := loadRetransmit()
-	if err != nil {
-		return nil, fmt.Errorf("load retransmit spec: %w", err)
+	for _, f := range features() {
+		if err := p.loadFeature(f, opts); err != nil {
+			p.failures = append(p.failures, FeatureError{Feature: f.name, Err: err})
+		}
 	}
-	spec.Maps["retransmits"].MaxEntries = opts.MaxFlows
-	if err := spec.LoadAndAssign(&p.retransmit, nil); err != nil {
-		return nil, fmt.Errorf("load retransmit program: %w", verifierDetail(err))
+	if len(p.info) == 0 {
+		errs := make([]error, 0, len(p.failures)+1)
+		errs = append(errs, ErrNoFeatures)
+		for _, f := range p.failures {
+			errs = append(errs, f)
+		}
+		return nil, errors.Join(errs...)
 	}
-
-	l, err := link.AttachTracing(link.TracingOptions{Program: p.retransmit.HandleRetransmit})
-	if err != nil {
-		return nil, fmt.Errorf("attach tp_btf tcp:tcp_retransmit_skb: %w", err)
-	}
-	p.links = append(p.links, l)
-	p.info = append(p.info, ProgramInfo{Program: "retransmit", Hook: "tcp:tcp_retransmit_skb", AttachType: "tp_btf"})
-
 	return p, nil
+}
+
+// loadFeature creates the feature's maps, then loads and attaches one program per attachment
+// point. On failure everything it created is released.
+func (p *Programs) loadFeature(f feature, opts Options) (err error) {
+	spec, err := f.spec()
+	if err != nil {
+		return fmt.Errorf("parse object: %w", err)
+	}
+	for _, name := range f.flowMaps {
+		m, ok := spec.Maps[name]
+		if !ok {
+			return fmt.Errorf("map %q missing from object", name)
+		}
+		m.MaxEntries = opts.MaxFlows
+	}
+
+	// Maps first, without programs, so every program candidate shares them.
+	mapsOnly := spec.Copy()
+	mapsOnly.Programs = nil
+	coll, err := ebpf.NewCollection(mapsOnly)
+	if err != nil {
+		return fmt.Errorf("create maps: %w", err)
+	}
+
+	var (
+		progs []*ebpf.Program
+		links []link.Link
+		info  []ProgramInfo
+	)
+	defer func() {
+		if err != nil {
+			for _, l := range links {
+				_ = l.Close()
+			}
+			for _, prog := range progs {
+				_ = prog.Close()
+			}
+			coll.Close()
+		}
+	}()
+
+	for _, candidates := range f.attach {
+		prog, l, h, err := attachFirst(spec, coll.Maps, candidates)
+		if err != nil {
+			return err
+		}
+		progs = append(progs, prog)
+		links = append(links, l)
+		info = append(info, ProgramInfo{Program: h.program, Hook: h.target, AttachType: h.attachType})
+	}
+
+	for name, m := range coll.Maps {
+		p.maps[name] = m
+	}
+	p.progs = append(p.progs, progs...)
+	p.links = append(p.links, links...)
+	p.info = append(p.info, info...)
+	return nil
+}
+
+// attachFirst loads and attaches the first candidate that works.
+func attachFirst(spec *ebpf.CollectionSpec, maps map[string]*ebpf.Map, candidates []hook) (*ebpf.Program, link.Link, hook, error) {
+	errs := make([]error, 0, len(candidates))
+	for _, h := range candidates {
+		prog, err := loadProgram(spec, maps, h.program)
+		if err != nil {
+			errs = append(errs, fmt.Errorf("load %s (%s %s): %w", h.program, h.attachType, h.target, err))
+			continue
+		}
+		l, err := link.AttachTracing(link.TracingOptions{Program: prog})
+		if err != nil {
+			_ = prog.Close()
+			errs = append(errs, fmt.Errorf("attach %s (%s %s): %w", h.program, h.attachType, h.target, err))
+			continue
+		}
+		return prog, l, h, nil
+	}
+	return nil, nil, hook{}, errors.Join(errs...)
+}
+
+// loadProgram loads one program of spec, wired to the already created maps.
+func loadProgram(spec *ebpf.CollectionSpec, maps map[string]*ebpf.Map, name string) (*ebpf.Program, error) {
+	ps, ok := spec.Programs[name]
+	if !ok {
+		return nil, fmt.Errorf("program %q missing from object", name)
+	}
+	one := spec.Copy()
+	one.Programs = map[string]*ebpf.ProgramSpec{name: ps.Copy()}
+	coll, err := ebpf.NewCollectionWithOptions(one, ebpf.CollectionOptions{MapReplacements: maps})
+	if err != nil {
+		return nil, verifierDetail(err)
+	}
+	defer coll.Close()
+	prog := coll.DetachProgram(name)
+	if prog == nil {
+		return nil, fmt.Errorf("program %q not created", name)
+	}
+	return prog, nil
 }
 
 // Info describes the attached programs.
@@ -64,35 +210,79 @@ func (p *Programs) Info() []ProgramInfo {
 	return append([]ProgramInfo(nil), p.info...)
 }
 
-// Retransmits returns the retransmit counter of every flow in the map, summed across CPUs.
-func (p *Programs) Retransmits() ([]flow.Count, error) {
+// Failures lists the features that could not be loaded.
+func (p *Programs) Failures() []FeatureError {
+	return append([]FeatureError(nil), p.failures...)
+}
+
+// Retransmits returns the retransmit counter of every flow; Key.Tag is the TCP state.
+func (p *Programs) Retransmits() ([]flow.Count, error) { return p.counts("retransmits") }
+
+// Connections returns opened and closed connection counters; Key.Tag is a flow.ConnEvent.
+func (p *Programs) Connections() ([]flow.Count, error) { return p.counts("connections") }
+
+// ConnectLatency returns connect latency histograms; Key.Tag is a flow.ConnectResult.
+func (p *Programs) ConnectLatency() ([]flow.HistCount, error) { return p.hists("connect_latency") }
+
+// counts reads a per-CPU counter map. A map of a feature that is not loaded reads as empty.
+func (p *Programs) counts(name string) ([]flow.Count, error) {
+	m := p.maps[name]
+	if m == nil {
+		return nil, nil
+	}
 	var (
-		key    retransmitFlowKey
+		key    rawFlowKey
 		values []uint64
-		counts []flow.Count
+		out    []flow.Count
 	)
-	iter := p.retransmit.Retransmits.Iterate()
+	iter := m.Iterate()
 	for iter.Next(&key, &values) {
-		k, ok := decodeKey(key.Saddr, key.Daddr, key.Lport, key.Rport, key.Family, key.State)
-		if !ok {
-			continue
+		if k, ok := decodeKey(key); ok {
+			out = append(out, flow.Count{Key: k, Value: sumPerCPU(values)})
 		}
-		counts = append(counts, flow.Count{Key: k, Value: sumPerCPU(values)})
 	}
 	if err := iter.Err(); err != nil {
-		return nil, fmt.Errorf("iterate retransmits map: %w", err)
+		return nil, fmt.Errorf("iterate %s map: %w", name, err)
 	}
-	return counts, nil
+	return out, nil
+}
+
+// hists reads a per-CPU histogram map. A map of a feature that is not loaded reads as empty.
+func (p *Programs) hists(name string) ([]flow.HistCount, error) {
+	m := p.maps[name]
+	if m == nil {
+		return nil, nil
+	}
+	var (
+		key    rawFlowKey
+		values []hist.Hist
+		out    []flow.HistCount
+	)
+	iter := m.Iterate()
+	for iter.Next(&key, &values) {
+		if k, ok := decodeKey(key); ok {
+			out = append(out, flow.HistCount{Key: k, Value: sumHists(values)})
+		}
+	}
+	if err := iter.Err(); err != nil {
+		return nil, fmt.Errorf("iterate %s map: %w", name, err)
+	}
+	return out, nil
 }
 
 // Close detaches all programs and frees their maps.
 func (p *Programs) Close() error {
-	errs := make([]error, 0, len(p.links)+1)
+	errs := make([]error, 0, len(p.links)+len(p.progs)+len(p.maps))
 	for _, l := range p.links {
 		errs = append(errs, l.Close())
 	}
-	p.links = nil
-	errs = append(errs, p.retransmit.Close())
+	for _, prog := range p.progs {
+		errs = append(errs, prog.Close())
+	}
+	for _, m := range p.maps {
+		errs = append(errs, m.Close())
+	}
+	p.links, p.progs, p.maps = nil, nil, nil
 	return errors.Join(errs...)
 }
 

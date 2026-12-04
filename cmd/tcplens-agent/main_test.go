@@ -44,8 +44,13 @@ type fakePrograms struct {
 	opts   bpf.Options
 }
 
-func (f *fakePrograms) Retransmits() ([]flow.Count, error) { return f.counts, nil }
-func (f *fakePrograms) Close() error                       { f.closed.Store(true); return nil }
+func (f *fakePrograms) Retransmits() ([]flow.Count, error)        { return f.counts, nil }
+func (f *fakePrograms) Connections() ([]flow.Count, error)        { return nil, nil }
+func (f *fakePrograms) ConnectLatency() ([]flow.HistCount, error) { return nil, nil }
+func (f *fakePrograms) Failures() []bpf.FeatureError {
+	return []bpf.FeatureError{{Feature: "rtt", Err: errors.New("no BTF for tcp_probe")}}
+}
+func (f *fakePrograms) Close() error { f.closed.Store(true); return nil }
 func (f *fakePrograms) Info() []bpf.ProgramInfo {
 	return []bpf.ProgramInfo{{Program: "retransmit", Hook: "tcp:tcp_retransmit_skb", AttachType: "tp_btf"}}
 }
@@ -114,7 +119,7 @@ func TestRunServesMetricsAndStopsOnCancel(t *testing.T) {
 	fake := &fakePrograms{counts: []flow.Count{{
 		Key: flow.Key{
 			Local: netip.MustParseAddr("10.0.0.1"), Remote: netip.MustParseAddr("10.0.0.2"),
-			LocalPort: 40000, RemotePort: 443, State: flow.StateEstablished,
+			LocalPort: 40000, RemotePort: 443, Tag: uint8(flow.StateEstablished),
 		},
 		Value: 7,
 	}}}
@@ -155,7 +160,7 @@ func TestRunServesMetricsAndStopsOnCancel(t *testing.T) {
 		t.Errorf("MaxFlows passed to loader = %d, want 4096", fake.opts.MaxFlows)
 	}
 	logs := errOut.String()
-	for _, want := range []string{"starting tcplens-agent", "attached eBPF program", "shutting down"} {
+	for _, want := range []string{"starting tcplens-agent", "attached eBPF program", "eBPF feature disabled", "shutting down"} {
 		if !strings.Contains(logs, want) {
 			t.Errorf("logs missing %q: %s", want, logs)
 		}

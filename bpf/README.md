@@ -5,6 +5,7 @@ Kernel-side eBPF programs, written in C and compiled with clang into BPF bytecod
 | File | Hook | What it does |
 | --- | --- | --- |
 | `retransmit.bpf.c` | `tp_btf/tcp_retransmit_skb` | Counts TCP retransmissions per flow |
+| `connect.bpf.c` | `tp_btf/inet_sock_set_state` | Connect latency histograms by result, opened and closed connection counters |
 | `common.h` | — | Flow key, socket → flow helper, per-CPU counter helper |
 | `hist.h` | — | Log2 latency histograms (1 µs … ~8 s, 24 slots) aggregated per CPU |
 | `testing/hist_test.bpf.c` | `syscall` (test only) | Lets Go tests check that kernel and user space bucket values identically |

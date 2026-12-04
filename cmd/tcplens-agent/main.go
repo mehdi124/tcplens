@@ -26,6 +26,7 @@ import (
 type programs interface {
 	collector.Source
 	Info() []bpf.ProgramInfo
+	Failures() []bpf.FeatureError
 	Close() error
 }
 
@@ -94,6 +95,10 @@ func run(ctx context.Context, args []string, getenv func(string) string, stdout,
 		logger.Info("attached eBPF program", "program", p.Program, "hook", p.Hook, "attach_type", p.AttachType)
 	}
 	m.SetPrograms(exported)
+	for _, f := range progs.Failures() {
+		logger.Warn("eBPF feature disabled: it could not be loaded on this kernel",
+			"feature", f.Feature, "error", f.Err)
+	}
 
 	coll := collector.New(progs, m, collector.Config{Interval: cfg.CollectInterval, Ports: ports, Logger: logger})
 	srv := server.New(server.Config{

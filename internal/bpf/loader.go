@@ -1,6 +1,9 @@
 package bpf
 
-import "errors"
+import (
+	"errors"
+	"fmt"
+)
 
 // DefaultMaxFlows is the default number of flows each per-flow map can hold.
 const DefaultMaxFlows = 65536
@@ -18,6 +21,21 @@ type ProgramInfo struct {
 	AttachType string
 }
 
+// FeatureError reports a feature that could not be loaded. The agent keeps running without it.
+type FeatureError struct {
+	Feature string
+	Err     error
+}
+
+func (e FeatureError) Error() string { return fmt.Sprintf("feature %s: %v", e.Feature, e.Err) }
+func (e FeatureError) Unwrap() error { return e.Err }
+
+// Feature names.
+const (
+	FeatureRetransmits = "retransmits"
+	FeatureConnections = "connections"
+)
+
 var (
 	// ErrUnsupportedOS is returned when the agent runs on an operating system without eBPF.
 	ErrUnsupportedOS = errors.New("tcplens-agent requires Linux with eBPF support")
@@ -25,4 +43,7 @@ var (
 	// ErrNoBTF is returned when the kernel does not expose BTF type information.
 	ErrNoBTF = errors.New("kernel BTF not found at /sys/kernel/btf/vmlinux: tcplens needs a kernel built " +
 		"with CONFIG_DEBUG_INFO_BTF=y (see docs/getting-started.md#troubleshooting)")
+
+	// ErrNoFeatures is returned when not a single feature could be loaded.
+	ErrNoFeatures = errors.New("no eBPF feature could be loaded")
 )

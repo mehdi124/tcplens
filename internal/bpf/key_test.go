@@ -32,28 +32,31 @@ func TestDecodeKey(t *testing.T) {
 			name: "ipv4", saddr: "10.1.2.3", daddr: "192.168.0.9", family: afInet, wantOK: true,
 			want: flow.Key{
 				Local: netip.MustParseAddr("10.1.2.3"), Remote: netip.MustParseAddr("192.168.0.9"),
-				LocalPort: 45000, RemotePort: 443, State: flow.StateEstablished,
+				LocalPort: 45000, RemotePort: 443, Tag: uint8(flow.StateEstablished),
 			},
 		},
 		{
 			name: "ipv6", saddr: "2001:db8::1", daddr: "2001:db8::2", family: afInet6, wantOK: true,
 			want: flow.Key{
 				Local: netip.MustParseAddr("2001:db8::1"), Remote: netip.MustParseAddr("2001:db8::2"),
-				LocalPort: 45000, RemotePort: 443, State: flow.StateEstablished,
+				LocalPort: 45000, RemotePort: 443, Tag: uint8(flow.StateEstablished),
 			},
 		},
 		{
 			name: "ipv4-mapped ipv6 is unmapped", saddr: "::ffff:10.0.0.1", daddr: "::ffff:10.0.0.2", family: afInet6, wantOK: true,
 			want: flow.Key{
 				Local: netip.MustParseAddr("10.0.0.1"), Remote: netip.MustParseAddr("10.0.0.2"),
-				LocalPort: 45000, RemotePort: 443, State: flow.StateEstablished,
+				LocalPort: 45000, RemotePort: 443, Tag: uint8(flow.StateEstablished),
 			},
 		},
 		{name: "unknown family", saddr: "10.0.0.1", daddr: "10.0.0.2", family: 1, wantOK: false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got, ok := decodeKey(addr16(tt.saddr), addr16(tt.daddr), 45000, 443, tt.family, uint8(flow.StateEstablished))
+			got, ok := decodeKey(rawFlowKey{
+				Saddr: addr16(tt.saddr), Daddr: addr16(tt.daddr), Lport: 45000, Rport: 443,
+				Family: tt.family, Tag: uint8(flow.StateEstablished),
+			})
 			if ok != tt.wantOK {
 				t.Fatalf("ok = %v, want %v", ok, tt.wantOK)
 			}

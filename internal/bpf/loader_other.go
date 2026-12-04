@@ -13,8 +13,17 @@ func Load(Options) (*Programs, error) { return nil, ErrUnsupportedOS }
 // Info returns nothing.
 func (*Programs) Info() []ProgramInfo { return nil }
 
+// Failures returns nothing.
+func (*Programs) Failures() []FeatureError { return nil }
+
 // Retransmits returns ErrUnsupportedOS.
 func (*Programs) Retransmits() ([]flow.Count, error) { return nil, ErrUnsupportedOS }
+
+// Connections returns ErrUnsupportedOS.
+func (*Programs) Connections() ([]flow.Count, error) { return nil, ErrUnsupportedOS }
+
+// ConnectLatency returns ErrUnsupportedOS.
+func (*Programs) ConnectLatency() ([]flow.HistCount, error) { return nil, ErrUnsupportedOS }
 
 // Close does nothing.
 func (*Programs) Close() error { return nil }

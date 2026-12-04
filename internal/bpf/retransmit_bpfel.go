@@ -20,7 +20,7 @@ type retransmitFlowKey struct {
 	Lport  uint16
 	Rport  uint16
 	Family uint8
-	State  uint8
+	Tag    uint8
 	Pad    [2]uint8
 }
 
