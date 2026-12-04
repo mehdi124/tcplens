@@ -47,6 +47,7 @@ type fakePrograms struct {
 func (f *fakePrograms) Retransmits() ([]flow.Count, error)        { return f.counts, nil }
 func (f *fakePrograms) Connections() ([]flow.Count, error)        { return nil, nil }
 func (f *fakePrograms) ConnectLatency() ([]flow.HistCount, error) { return nil, nil }
+func (f *fakePrograms) RTT() ([]flow.HistCount, error)            { return nil, nil }
 func (f *fakePrograms) Failures() []bpf.FeatureError {
 	return []bpf.FeatureError{{Feature: "rtt", Err: errors.New("no BTF for tcp_probe")}}
 }
@@ -156,8 +157,8 @@ func TestRunServesMetricsAndStopsOnCancel(t *testing.T) {
 	if !fake.closed.Load() {
 		t.Error("programs were not closed on shutdown")
 	}
-	if fake.opts.MaxFlows != 4096 {
-		t.Errorf("MaxFlows passed to loader = %d, want 4096", fake.opts.MaxFlows)
+	if fake.opts.MaxFlows != 4096 || fake.opts.RTTSampleRate != 8 {
+		t.Errorf("options passed to loader = %+v, want MaxFlows 4096 and RTTSampleRate 8", fake.opts)
 	}
 	logs := errOut.String()
 	for _, want := range []string{"starting tcplens-agent", "attached eBPF program", "eBPF feature disabled", "shutting down"} {

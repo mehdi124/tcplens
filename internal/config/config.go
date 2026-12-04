@@ -27,6 +27,7 @@ const (
 	MinCollectInterval = 100 * time.Millisecond
 	MinMaxFlows        = 1024
 	MaxMaxFlows        = 1 << 22
+	MaxRTTSampleRate   = 1 << 20
 )
 
 // Config is the agent configuration.
@@ -35,6 +36,7 @@ type Config struct {
 	MetricsPath        string
 	CollectInterval    time.Duration
 	MaxFlows           uint
+	RTTSampleRate      uint
 	LogLevel           slog.Level
 	EnablePprof        bool
 	EphemeralRangePath string
@@ -54,6 +56,8 @@ func Parse(args []string, getenv func(string) string, output io.Writer) (Config,
 	fs.StringVar(&cfg.MetricsPath, "metrics-path", "/metrics", "path where metrics are served")
 	fs.DurationVar(&cfg.CollectInterval, "collect-interval", collector.DefaultInterval, "how often kernel maps are read")
 	fs.UintVar(&cfg.MaxFlows, "max-flows", bpf.DefaultMaxFlows, "flows tracked per kernel map; the least recently used are evicted")
+	fs.UintVar(&cfg.RTTSampleRate, "rtt-sample-rate", bpf.DefaultRTTSampleRate,
+		"sample the RTT of one received TCP segment in N; 1 samples every segment, 0 disables RTT")
 	fs.StringVar(&logLevel, "log-level", "info", "log level: debug, info, warn or error")
 	fs.BoolVar(&cfg.EnablePprof, "enable-pprof", false, "serve Go profiling endpoints under /debug/pprof/")
 	fs.StringVar(&cfg.EphemeralRangePath, "ephemeral-range-path", flow.EphemeralRangePath,
@@ -133,6 +137,9 @@ func (c Config) Validate() error {
 	}
 	if c.MaxFlows < MinMaxFlows || c.MaxFlows > MaxMaxFlows {
 		errs = append(errs, fmt.Errorf("max flows %d must be between %d and %d", c.MaxFlows, MinMaxFlows, MaxMaxFlows))
+	}
+	if c.RTTSampleRate > MaxRTTSampleRate {
+		errs = append(errs, fmt.Errorf("rtt sample rate %d must be at most %d", c.RTTSampleRate, MaxRTTSampleRate))
 	}
 	if c.EphemeralRangePath == "" {
 		errs = append(errs, errors.New("ephemeral range path must not be empty"))

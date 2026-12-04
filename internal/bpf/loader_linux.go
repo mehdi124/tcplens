@@ -20,6 +20,7 @@ import (
 var (
 	_ = rawFlowKey(retransmitFlowKey{})
 	_ = rawFlowKey(connectFlowKey{})
+	_ = rawFlowKey(rttFlowKey{})
 	_ = hist.Hist{Slots: connectHist{}.Slots, SumMicros: connectHist{}.SumUs}
 )
 
@@ -38,6 +39,10 @@ type feature struct {
 	// attach lists the attachment points. Each needs one program, tried in order until one loads
 	// and attaches.
 	attach [][]hook
+	// enabled reports whether the feature should be loaded. Nil means always.
+	enabled func(Options) bool
+	// configure sets the object's constants before loading. Optional.
+	configure func(*ebpf.CollectionSpec, Options) error
 }
 
 func features() []feature {
@@ -58,7 +63,31 @@ func features() []feature {
 				{program: "handle_set_state", target: "sock:inet_sock_set_state", attachType: "tp_btf"},
 			}},
 		},
+		{
+			name:     FeatureRTT,
+			spec:     loadRtt,
+			flowMaps: []string{"rtt"},
+			attach: [][]hook{{
+				{program: "handle_tcp_probe", target: "tcp:tcp_probe", attachType: "tp_btf"},
+			}},
+			enabled: func(o Options) bool { return o.RTTSampleRate > 0 },
+			configure: func(spec *ebpf.CollectionSpec, o Options) error {
+				return setVariable(spec, "rtt_sample_rate", o.RTTSampleRate)
+			},
+		},
 	}
+}
+
+// setVariable sets a const volatile global of the object before it is loaded.
+func setVariable(spec *ebpf.CollectionSpec, name string, value any) error {
+	v, ok := spec.Variables[name]
+	if !ok {
+		return fmt.Errorf("variable %q missing from object", name)
+	}
+	if err := v.Set(value); err != nil {
+		return fmt.Errorf("set %s: %w", name, err)
+	}
+	return nil
 }
 
 // Programs holds the loaded eBPF objects and their kernel attachments.
@@ -91,6 +120,9 @@ func Load(opts Options) (_ *Programs, err error) {
 	}()
 
 	for _, f := range features() {
+		if f.enabled != nil && !f.enabled(opts) {
+			continue
+		}
 		if err := p.loadFeature(f, opts); err != nil {
 			p.failures = append(p.failures, FeatureError{Feature: f.name, Err: err})
 		}
@@ -119,6 +151,11 @@ func (p *Programs) loadFeature(f feature, opts Options) (err error) {
 			return fmt.Errorf("map %q missing from object", name)
 		}
 		m.MaxEntries = opts.MaxFlows
+	}
+	if f.configure != nil {
+		if err := f.configure(spec, opts); err != nil {
+			return err
+		}
 	}
 
 	// Maps first, without programs, so every program candidate shares them.
@@ -224,6 +261,9 @@ func (p *Programs) Connections() ([]flow.Count, error) { return p.counts("connec
 // ConnectLatency returns connect latency histograms; Key.Tag is a flow.ConnectResult.
 func (p *Programs) ConnectLatency() ([]flow.HistCount, error) { return p.hists("connect_latency") }
 
+// RTT returns smoothed RTT histograms of established flows.
+func (p *Programs) RTT() ([]flow.HistCount, error) { return p.hists("rtt") }
+
 // counts reads a per-CPU counter map. A map of a feature that is not loaded reads as empty.
 func (p *Programs) counts(name string) ([]flow.Count, error) {
 	m := p.maps[name]
@@ -290,6 +330,7 @@ func (o Options) withDefaults() Options {
 	if o.MaxFlows == 0 {
 		o.MaxFlows = DefaultMaxFlows
 	}
+	// RTTSampleRate 0 means disabled, so it has no default here; config sets one.
 	return o
 }
 

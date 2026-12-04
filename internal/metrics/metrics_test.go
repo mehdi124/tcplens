@@ -151,3 +151,21 @@ func scrape(t *testing.T, m *Metrics) string {
 	m.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/metrics", nil))
 	return rec.Body.String()
 }
+
+func TestRTT(t *testing.T) {
+	m := newTestMetrics()
+	var h hist.Hist
+	h.Record(20_000) // 20ms: le 32.768ms
+	m.ObserveRTT(collector.FlowLabels{LocalAddr: "a", RemoteAddr: "b", Port: 443, Role: flow.RoleClient}, h)
+
+	body := scrape(t, m)
+	for _, want := range []string{
+		`tcplens_tcp_rtt_seconds_bucket{local_addr="a",port="443",remote_addr="b",role="client",le="0.016384"} 0`,
+		`tcplens_tcp_rtt_seconds_bucket{local_addr="a",port="443",remote_addr="b",role="client",le="0.032768"} 1`,
+		`tcplens_tcp_rtt_seconds_sum{local_addr="a",port="443",remote_addr="b",role="client"} 0.02`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("/metrics missing %q", want)
+		}
+	}
+}

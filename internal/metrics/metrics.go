@@ -34,6 +34,7 @@ type Metrics struct {
 	opened          *prometheus.CounterVec
 	closed          *prometheus.CounterVec
 	connectDuration *histVec
+	rtt             *histVec
 	collectErrors   prometheus.Counter
 	collectDuration prometheus.Histogram
 	programInfo     *prometheus.GaugeVec
@@ -66,6 +67,12 @@ func New(info version.Info, kernel string) *Metrics {
 			"Time from connect() to the end of the TCP handshake, by local and remote address, remote port and result.",
 			[]string{"local_addr", "remote_addr", "port", "result"},
 		),
+		rtt: newHistVec(
+			prometheus.BuildFQName(namespace, "tcp", "rtt_seconds"),
+			"Smoothed round-trip time of established TCP connections, sampled on received segments, "+
+				"by local and remote address, service port and local role.",
+			flowLabelNames,
+		),
 		collectErrors: prometheus.NewCounter(prometheus.CounterOpts{
 			Namespace: namespace,
 			Subsystem: "agent",
@@ -96,7 +103,7 @@ func New(info version.Info, kernel string) *Metrics {
 	buildInfo.WithLabelValues(info.Version, info.Commit, info.GoVersion, info.Platform, kernel).Set(1)
 
 	m.registry.MustRegister(
-		m.retransmits, m.opened, m.closed, m.connectDuration, m.collectErrors, m.collectDuration, m.programInfo, buildInfo,
+		m.retransmits, m.opened, m.closed, m.connectDuration, m.rtt, m.collectErrors, m.collectDuration, m.programInfo, buildInfo,
 		collectors.NewGoCollector(),
 		collectors.NewProcessCollector(collectors.ProcessCollectorOpts{}),
 	)
@@ -138,6 +145,11 @@ func (m *Metrics) AddConnectionsClosed(l collector.FlowLabels, delta uint64) {
 // ObserveConnectLatency implements collector.Sink.
 func (m *Metrics) ObserveConnectLatency(l collector.ConnectLabels, delta hist.Hist) {
 	m.connectDuration.add(delta, l.LocalAddr, l.RemoteAddr, strconv.Itoa(int(l.Port)), l.Result)
+}
+
+// ObserveRTT implements collector.Sink.
+func (m *Metrics) ObserveRTT(l collector.FlowLabels, delta hist.Hist) {
+	m.rtt.add(delta, flowLabelValues(l)...)
 }
 
 func flowLabelValues(l collector.FlowLabels) []string {

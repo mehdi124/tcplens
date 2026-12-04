@@ -6,4 +6,5 @@ package bpf
 
 //go:generate go run github.com/cilium/ebpf/cmd/bpf2go -tags linux -target bpfel -type flow_key -cc clang -cflags "-O2 -g -Wall -Werror" retransmit ../../bpf/retransmit.bpf.c -- -I../../bpf -I../../bpf/headers
 //go:generate go run github.com/cilium/ebpf/cmd/bpf2go -tags linux -target bpfel -type flow_key -type hist -type connect_result -type conn_event -cc clang -cflags "-O2 -g -Wall -Werror" connect ../../bpf/connect.bpf.c -- -I../../bpf -I../../bpf/headers
+//go:generate go run github.com/cilium/ebpf/cmd/bpf2go -tags linux -target bpfel -type flow_key -type hist -cc clang -cflags "-O2 -g -Wall -Werror" rtt ../../bpf/rtt.bpf.c -- -I../../bpf -I../../bpf/headers
 //go:generate go run github.com/cilium/ebpf/cmd/bpf2go -tags linux -target bpfel -type hist -cc clang -cflags "-O2 -g -Wall -Werror" histtest ../../bpf/testing/hist_test.bpf.c -- -I../../bpf -I../../bpf/headers

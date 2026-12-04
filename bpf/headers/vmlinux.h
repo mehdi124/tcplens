@@ -83,6 +83,10 @@ struct inet_sock {
 	__be16 inet_sport;
 };
 
+struct tcp_sock {
+	__u32 srtt_us; /* smoothed RTT << 3, in microseconds */
+};
+
 struct sk_buff;
 
 #pragma clang attribute pop

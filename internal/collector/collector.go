@@ -28,6 +28,8 @@ type Source interface {
 	Connections() ([]flow.Count, error)
 	// ConnectLatency returns histograms whose Key.Tag is a flow.ConnectResult.
 	ConnectLatency() ([]flow.HistCount, error)
+	// RTT returns smoothed RTT histograms of established flows.
+	RTT() ([]flow.HistCount, error)
 }
 
 // FlowLabels identify a flow in standalone mode.
@@ -62,6 +64,7 @@ type Sink interface {
 	AddConnectionsOpened(labels FlowLabels, delta uint64)
 	AddConnectionsClosed(labels FlowLabels, delta uint64)
 	ObserveConnectLatency(labels ConnectLabels, delta hist.Hist)
+	ObserveRTT(labels FlowLabels, delta hist.Hist)
 	ObserveCollect(duration time.Duration, err error)
 }
 
@@ -86,6 +89,7 @@ type Collector struct {
 	retransmits    counterDeltas
 	connections    counterDeltas
 	connectLatency histDeltas
+	rtt            histDeltas
 	ready          atomic.Bool
 }
 
@@ -186,6 +190,21 @@ func (c *Collector) Collect() error {
 		}
 		for l, h := range deltas {
 			c.sink.ObserveConnectLatency(l, h)
+		}
+	}
+
+	if hists, err := c.src.RTT(); err != nil {
+		errs = append(errs, fmt.Errorf("rtt: %w", err))
+	} else {
+		deltas := map[FlowLabels]hist.Hist{}
+		for _, d := range c.rtt.update(hists) {
+			l := c.flowLabels(d.Key)
+			h := deltas[l]
+			h.Add(d.Value)
+			deltas[l] = h
+		}
+		for l, h := range deltas {
+			c.sink.ObserveRTT(l, h)
 		}
 	}
 

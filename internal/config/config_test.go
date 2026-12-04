@@ -24,6 +24,7 @@ func TestParseDefaults(t *testing.T) {
 		MetricsPath:        "/metrics",
 		CollectInterval:    5 * time.Second,
 		MaxFlows:           65536,
+		RTTSampleRate:      8,
 		LogLevel:           slog.LevelInfo,
 		EphemeralRangePath: "/proc/sys/net/ipv4/ip_local_port_range",
 	}
@@ -75,6 +76,7 @@ func TestParseErrors(t *testing.T) {
 		{"interval too short", []string{"--collect-interval", "10ms"}, nil, "below the minimum"},
 		{"too few flows", []string{"--max-flows", "10"}, nil, "max flows 10"},
 		{"too many flows", []string{"--max-flows", "99999999"}, nil, "max flows 99999999"},
+		{"rtt sample rate too high", []string{"--rtt-sample-rate", "99999999"}, nil, "rtt sample rate"},
 		{"empty ephemeral path", []string{"--ephemeral-range-path", ""}, nil, "must not be empty"},
 	}
 	for _, tt := range tests {

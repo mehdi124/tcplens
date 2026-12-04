@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/mehdi124/tcplens/internal/flow"
+	"github.com/mehdi124/tcplens/internal/hist"
 )
 
 // requireBPF skips tests that need root and a real kernel unless TCPLENS_BPF_TESTS=1.
@@ -30,7 +31,7 @@ func requireBPF(t *testing.T) {
 func TestBPFLoadAndAttach(t *testing.T) {
 	requireBPF(t)
 
-	p, err := Load(Options{MaxFlows: 1024})
+	p, err := Load(Options{MaxFlows: 1024, RTTSampleRate: 1})
 	if err != nil {
 		t.Fatalf("Load: %v", err)
 	}
@@ -47,7 +48,7 @@ func TestBPFLoadAndAttach(t *testing.T) {
 	for _, i := range p.Info() {
 		hooks[i.Hook] = i.AttachType
 	}
-	for _, want := range []string{"tcp:tcp_retransmit_skb", "sock:inet_sock_set_state"} {
+	for _, want := range []string{"tcp:tcp_retransmit_skb", "sock:inet_sock_set_state", "tcp:tcp_probe"} {
 		if hooks[want] != "tp_btf" {
 			t.Errorf("hook %s not attached as tp_btf: %v", want, hooks)
 		}
@@ -60,6 +61,98 @@ func TestBPFLoadAndAttach(t *testing.T) {
 	}
 	if _, err := p.ConnectLatency(); err != nil {
 		t.Errorf("ConnectLatency() on a fresh map: %v", err)
+	}
+}
+
+func TestBPFRTTDisabled(t *testing.T) {
+	requireBPF(t)
+
+	p, err := Load(Options{MaxFlows: 1024, RTTSampleRate: 0})
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	t.Cleanup(func() { _ = p.Close() })
+	for _, i := range p.Info() {
+		if i.Hook == "tcp:tcp_probe" {
+			t.Errorf("RTT program attached with RTTSampleRate 0: %+v", i)
+		}
+	}
+	if h, err := p.RTT(); err != nil || h != nil {
+		t.Errorf("RTT() = %v, %v; want nil, nil", h, err)
+	}
+}
+
+func TestBPFRTTMatchesInjectedDelay(t *testing.T) {
+	requireBPF(t)
+
+	p, err := Load(Options{MaxFlows: 1024, RTTSampleRate: 1})
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	t.Cleanup(func() { _ = p.Close() })
+
+	// 10ms on loopback delays both directions: the RTT is about 20ms.
+	if out, err := exec.Command("tc", "qdisc", "add", "dev", "lo", "root", "netem", "delay", "10ms").CombinedOutput(); err != nil {
+		t.Skipf("tc netem not available: %v: %s", err, out)
+	}
+	t.Cleanup(func() { _ = exec.Command("tc", "qdisc", "del", "dev", "lo", "root").Run() })
+
+	ln, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = ln.Close() })
+	go func() {
+		c, err := ln.Accept()
+		if err != nil {
+			return
+		}
+		defer c.Close()
+		_, _ = io.Copy(c, c) // echo
+	}()
+	port := uint16(ln.Addr().(*net.TCPAddr).Port)
+
+	conn, err := net.Dial("tcp4", ln.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = conn.Close() })
+	buf := make([]byte, 64)
+	const roundTrips = 100
+	start := time.Now()
+	for range roundTrips { // request/response round trips feed the RTT estimator
+		if _, err := conn.Write(buf); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := io.ReadFull(conn, buf); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	hists, err := p.RTT()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var client hist.Hist
+	for _, h := range hists {
+		if h.Key.RemotePort == port {
+			client.Add(h.Value)
+		}
+	}
+	if client.Count() == 0 {
+		t.Fatalf("no RTT samples for the client side of port %d (%d flows seen)", port, len(hists))
+	}
+	// netem adds its own timer latency on top of the configured delay (several ms in VMs), so
+	// compare with the round-trip time the application observed rather than with 20ms.
+	appRTT := time.Since(start).Seconds() / roundTrips
+	mean := client.Sum() / float64(client.Count())
+	t.Logf("client RTT: %d samples, kernel mean %.1fms, application round trip %.1fms",
+		client.Count(), mean*1000, appRTT*1000)
+	if mean < 0.016 {
+		t.Errorf("kernel RTT %.1fms is below the injected 20ms", mean*1000)
+	}
+	if mean < appRTT*0.8 || mean > appRTT*1.2 {
+		t.Errorf("kernel RTT %.1fms, want application round trip %.1fms ±20%%", mean*1000, appRTT*1000)
 	}
 }
 

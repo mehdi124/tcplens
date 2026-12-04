@@ -5,13 +5,18 @@ import (
 	"fmt"
 )
 
-// DefaultMaxFlows is the default number of flows each per-flow map can hold.
-const DefaultMaxFlows = 65536
+// Defaults for Options.
+const (
+	DefaultMaxFlows      = 65536
+	DefaultRTTSampleRate = 8
+)
 
 // Options configures how programs are loaded.
 type Options struct {
 	// MaxFlows sets the size of per-flow LRU maps. Older flows are evicted when it is reached.
 	MaxFlows uint32
+	// RTTSampleRate samples one received segment in RTTSampleRate for RTT. 0 disables RTT.
+	RTTSampleRate uint32
 }
 
 // ProgramInfo describes one attached program, exported as tcplens_agent_bpf_program_info.
@@ -34,6 +39,7 @@ func (e FeatureError) Unwrap() error { return e.Err }
 const (
 	FeatureRetransmits = "retransmits"
 	FeatureConnections = "connections"
+	FeatureRTT         = "rtt"
 )
 
 var (

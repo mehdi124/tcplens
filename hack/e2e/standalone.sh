@@ -2,8 +2,8 @@
 # End-to-end test of the agent in standalone mode against the running kernel.
 #
 # It starts the agent, injects packet loss on the loopback interface with tc netem, drives TCP
-# traffic with iperf3 and checks that retransmits, connection counters and connect latency
-# (including a refused connect) are exported. Needs root, tc,
+# traffic with iperf3 and checks that retransmits, connection counters, connect latency
+# (including a refused connect) and RTT are exported. Needs root, tc,
 # iperf3 and curl. Usage: hack/e2e/standalone.sh [path/to/tcplens-agent]
 set -euo pipefail
 
@@ -95,6 +95,8 @@ grep -q "^tcplens_tcp_connect_duration_seconds_count{.*port=\"${IPERF_PORT}\",.*
 	fail "no successful connect latency for port ${IPERF_PORT}"
 grep -q "^tcplens_tcp_connect_duration_seconds_count{.*port=\"${REFUSED_PORT}\",.*result=\"refused\"" <<<"${metrics}" ||
 	fail "refused connect to port ${REFUSED_PORT} not counted"
+grep -q "^tcplens_tcp_rtt_seconds_count{.*port=\"${IPERF_PORT}\"" <<<"${metrics}" ||
+	fail "no RTT samples for port ${IPERF_PORT}"
 
 log "stopping agent"
 kill -TERM "${AGENT_PID}"

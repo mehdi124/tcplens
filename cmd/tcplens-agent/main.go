@@ -77,7 +77,10 @@ func run(ctx context.Context, args []string, getenv func(string) string, stdout,
 		return fmt.Errorf("read ephemeral port range: %w", err)
 	}
 
-	progs, err := load(bpf.Options{MaxFlows: uint32(cfg.MaxFlows)})
+	progs, err := load(bpf.Options{
+		MaxFlows:      uint32(cfg.MaxFlows),
+		RTTSampleRate: uint32(cfg.RTTSampleRate),
+	})
 	if err != nil {
 		return fmt.Errorf("load eBPF programs: %w", err)
 	}

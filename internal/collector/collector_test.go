@@ -23,6 +23,7 @@ type fakeSource struct {
 
 	conns   [][]flow.Count
 	latency [][]flow.HistCount
+	rtt     [][]flow.HistCount
 	connErr error
 }
 
@@ -38,6 +39,15 @@ func (f *fakeSource) Connections() ([]flow.Count, error) {
 		return nil, f.connErr
 	}
 	return f.conns[f.current(len(f.conns))], nil
+}
+
+func (f *fakeSource) RTT() ([]flow.HistCount, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if len(f.rtt) == 0 {
+		return nil, nil
+	}
+	return f.rtt[f.current(len(f.rtt))], nil
 }
 
 func (f *fakeSource) ConnectLatency() ([]flow.HistCount, error) {
@@ -75,6 +85,7 @@ type fakeSink struct {
 	opened   map[FlowLabels]uint64
 	closed   map[FlowLabels]uint64
 	latency  map[ConnectLabels]hist.Hist
+	rtt      map[FlowLabels]hist.Hist
 }
 
 func newFakeSink() *fakeSink {
@@ -83,6 +94,7 @@ func newFakeSink() *fakeSink {
 		opened:  map[FlowLabels]uint64{},
 		closed:  map[FlowLabels]uint64{},
 		latency: map[ConnectLabels]hist.Hist{},
+		rtt:     map[FlowLabels]hist.Hist{},
 	}
 }
 
@@ -96,6 +108,14 @@ func (s *fakeSink) AddConnectionsClosed(l FlowLabels, d uint64) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.closed[l] += d
+}
+
+func (s *fakeSink) ObserveRTT(l FlowLabels, d hist.Hist) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	h := s.rtt[l]
+	h.Add(d)
+	s.rtt[l] = h
 }
 
 func (s *fakeSink) ObserveConnectLatency(l ConnectLabels, d hist.Hist) {
@@ -348,5 +368,33 @@ func TestCollectPartialFailure(t *testing.T) {
 	}
 	if c.Ready() {
 		t.Error("Ready() = true with a failing map")
+	}
+}
+
+func TestCollectRTT(t *testing.T) {
+	a := flow.Key{Local: client, Remote: server, LocalPort: 40001, RemotePort: 443}
+	b := flow.Key{Local: client, Remote: server, LocalPort: 40002, RemotePort: 443}
+	var h1, h2 hist.Hist
+	h1.Record(20_000)
+	h2 = h1
+	h2.Record(22_000)
+
+	src := &fakeSource{
+		results: [][]flow.Count{nil},
+		rtt: [][]flow.HistCount{
+			{{Key: a, Value: h1}},
+			{{Key: a, Value: h2}, {Key: b, Value: h1}}, // a +1 value, b new: same labels
+		},
+	}
+	sink := newFakeSink()
+	c := New(src, sink, Config{Logger: quietLog})
+	for i := 0; i < 2; i++ {
+		if err := c.Collect(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	want := FlowLabels{LocalAddr: "10.0.0.1", RemoteAddr: "10.0.0.2", Port: 443, Role: flow.RoleClient}
+	if got := sink.rtt[want]; got.Count() != 3 || got.SumMicros != 62_000 {
+		t.Errorf("rtt = %+v, want 3 values summing to 62000us", got)
 	}
 }
