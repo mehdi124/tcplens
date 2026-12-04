@@ -28,8 +28,9 @@ type retransmitFlowKey struct {
 //
 // Used for safe lookups in a Collection or CollectionSpec.
 const (
-	retransmitMapRetransmits       = "retransmits"
-	retransmitProgHandleRetransmit = "handle_retransmit"
+	retransmitMapRetransmits             = "retransmits"
+	retransmitProgHandleRetransmit       = "handle_retransmit"
+	retransmitProgHandleRetransmitFentry = "handle_retransmit_fentry"
 )
 
 // loadRetransmit returns the embedded CollectionSpec for retransmit.
@@ -74,7 +75,8 @@ type retransmitSpecs struct {
 //
 // It can be passed ebpf.CollectionSpec.Assign.
 type retransmitProgramSpecs struct {
-	HandleRetransmit *ebpf.ProgramSpec `ebpf:"handle_retransmit"`
+	HandleRetransmit       *ebpf.ProgramSpec `ebpf:"handle_retransmit"`
+	HandleRetransmitFentry *ebpf.ProgramSpec `ebpf:"handle_retransmit_fentry"`
 }
 
 // retransmitMapSpecs contains maps before they are loaded into the kernel.
@@ -129,12 +131,14 @@ type retransmitVariables struct {
 //
 // It can be passed to loadRetransmitObjects or ebpf.CollectionSpec.LoadAndAssign.
 type retransmitPrograms struct {
-	HandleRetransmit *ebpf.Program `ebpf:"handle_retransmit"`
+	HandleRetransmit       *ebpf.Program `ebpf:"handle_retransmit"`
+	HandleRetransmitFentry *ebpf.Program `ebpf:"handle_retransmit_fentry"`
 }
 
 func (p *retransmitPrograms) Close() error {
 	return _RetransmitClose(
 		p.HandleRetransmit,
+		p.HandleRetransmitFentry,
 	)
 }
 

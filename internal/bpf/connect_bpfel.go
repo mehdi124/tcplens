@@ -52,12 +52,13 @@ type connectHist struct {
 //
 // Used for safe lookups in a Collection or CollectionSpec.
 const (
-	connectMapConnectLatency      = "connect_latency"
-	connectMapConnectStart        = "connect_start"
-	connectMapConnections         = "connections"
-	connectProgHandleSetState     = "handle_set_state"
-	connectVarUnusedConnEvent     = "unused_conn_event"
-	connectVarUnusedConnectResult = "unused_connect_result"
+	connectMapConnectLatency        = "connect_latency"
+	connectMapConnectStart          = "connect_start"
+	connectMapConnections           = "connections"
+	connectProgHandleSetState       = "handle_set_state"
+	connectProgHandleSetStateFentry = "handle_set_state_fentry"
+	connectVarUnusedConnEvent       = "unused_conn_event"
+	connectVarUnusedConnectResult   = "unused_connect_result"
 )
 
 // loadConnect returns the embedded CollectionSpec for connect.
@@ -102,7 +103,8 @@ type connectSpecs struct {
 //
 // It can be passed ebpf.CollectionSpec.Assign.
 type connectProgramSpecs struct {
-	HandleSetState *ebpf.ProgramSpec `ebpf:"handle_set_state"`
+	HandleSetState       *ebpf.ProgramSpec `ebpf:"handle_set_state"`
+	HandleSetStateFentry *ebpf.ProgramSpec `ebpf:"handle_set_state_fentry"`
 }
 
 // connectMapSpecs contains maps before they are loaded into the kernel.
@@ -167,12 +169,14 @@ type connectVariables struct {
 //
 // It can be passed to loadConnectObjects or ebpf.CollectionSpec.LoadAndAssign.
 type connectPrograms struct {
-	HandleSetState *ebpf.Program `ebpf:"handle_set_state"`
+	HandleSetState       *ebpf.Program `ebpf:"handle_set_state"`
+	HandleSetStateFentry *ebpf.Program `ebpf:"handle_set_state_fentry"`
 }
 
 func (p *connectPrograms) Close() error {
 	return _ConnectClose(
 		p.HandleSetState,
+		p.HandleSetStateFentry,
 	)
 }
 

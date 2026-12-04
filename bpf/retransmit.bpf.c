@@ -24,17 +24,32 @@ struct {
 	__type(value, __u64);
 } retransmits SEC(".maps");
 
-SEC("tp_btf/tcp_retransmit_skb")
-int BPF_PROG(handle_retransmit, struct sock *sk)
+static __always_inline void count_retransmit(struct sock *sk)
 {
 	struct flow_key key = {};
 
 	if (!sk)
-		return 0;
+		return;
 	if (flow_key_from_sock(sk, &key))
-		return 0;
-
+		return;
 	percpu_counter_add(&retransmits, &key, 1);
+}
+
+SEC("tp_btf/tcp_retransmit_skb")
+int BPF_PROG(handle_retransmit, struct sock *sk)
+{
+	count_retransmit(sk);
+	return 0;
+}
+
+/*
+ * Fallback for kernels where the tracepoint cannot be attached: the function that raises it.
+ * It also runs for retransmits that fail to be sent, so it may count slightly more.
+ */
+SEC("fentry/tcp_retransmit_skb")
+int BPF_PROG(handle_retransmit_fentry, struct sock *sk)
+{
+	count_retransmit(sk);
 	return 0;
 }
 

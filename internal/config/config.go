@@ -37,6 +37,7 @@ type Config struct {
 	CollectInterval    time.Duration
 	MaxFlows           uint
 	RTTSampleRate      uint
+	AttachMode         bpf.AttachMode
 	LogLevel           slog.Level
 	EnablePprof        bool
 	EphemeralRangePath string
@@ -47,8 +48,9 @@ type Config struct {
 // Usage and parse errors are written to output. It returns flag.ErrHelp for -h/--help.
 func Parse(args []string, getenv func(string) string, output io.Writer) (Config, error) {
 	var (
-		cfg      Config
-		logLevel string
+		cfg        Config
+		logLevel   string
+		attachMode string
 	)
 	fs := flag.NewFlagSet("tcplens-agent", flag.ContinueOnError)
 	fs.SetOutput(output)
@@ -58,6 +60,8 @@ func Parse(args []string, getenv func(string) string, output io.Writer) (Config,
 	fs.UintVar(&cfg.MaxFlows, "max-flows", bpf.DefaultMaxFlows, "flows tracked per kernel map; the least recently used are evicted")
 	fs.UintVar(&cfg.RTTSampleRate, "rtt-sample-rate", bpf.DefaultRTTSampleRate,
 		"sample the RTT of one received TCP segment in N; 1 samples every segment, 0 disables RTT")
+	fs.StringVar(&attachMode, "attach-mode", string(bpf.AttachAuto),
+		"kernel hook type: auto (tp_btf, falling back to fentry), tp_btf or fentry")
 	fs.StringVar(&logLevel, "log-level", "info", "log level: debug, info, warn or error")
 	fs.BoolVar(&cfg.EnablePprof, "enable-pprof", false, "serve Go profiling endpoints under /debug/pprof/")
 	fs.StringVar(&cfg.EphemeralRangePath, "ephemeral-range-path", flow.EphemeralRangePath,
@@ -78,6 +82,11 @@ func Parse(args []string, getenv func(string) string, output io.Writer) (Config,
 	if err := applyEnv(fs, getenv); err != nil {
 		return Config{}, err
 	}
+	mode, err := bpf.ParseAttachMode(attachMode)
+	if err != nil {
+		return Config{}, err
+	}
+	cfg.AttachMode = mode
 	if err := cfg.LogLevel.UnmarshalText([]byte(logLevel)); err != nil {
 		return Config{}, fmt.Errorf("invalid log level %q: want debug, info, warn or error", logLevel)
 	}

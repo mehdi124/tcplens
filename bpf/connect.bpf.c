@@ -156,4 +156,18 @@ int BPF_PROG(handle_set_state, struct sock *sk, int oldstate, int newstate)
 	return 0;
 }
 
+/*
+ * Fallback: tcp_set_state() is where TCP changes state. On entry the socket still has its old
+ * state, and its local port has not been released yet.
+ */
+SEC("fentry/tcp_set_state")
+int BPF_PROG(handle_set_state_fentry, struct sock *sk, int newstate)
+{
+	int oldstate = BPF_CORE_READ(sk, __sk_common.skc_state);
+
+	if (oldstate != newstate)
+		handle_state_change(sk, oldstate, newstate);
+	return 0;
+}
+
 char LICENSE[] SEC("license") = "Dual BSD/GPL";

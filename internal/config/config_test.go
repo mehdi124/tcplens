@@ -25,6 +25,7 @@ func TestParseDefaults(t *testing.T) {
 		CollectInterval:    5 * time.Second,
 		MaxFlows:           65536,
 		RTTSampleRate:      8,
+		AttachMode:         "auto",
 		LogLevel:           slog.LevelInfo,
 		EphemeralRangePath: "/proc/sys/net/ipv4/ip_local_port_range",
 	}
@@ -42,6 +43,7 @@ func TestParseFlagsAndEnv(t *testing.T) {
 			"TCPLENS_MAX_FLOWS":        " 4096 ",
 			"TCPLENS_ENABLE_PPROF":     "true",
 			"TCPLENS_METRICS_PATH":     "/m",
+			"TCPLENS_ATTACH_MODE":      "fentry",
 			"TCPLENS_VERSION":          "true", // ignored
 		}),
 		io.Discard,
@@ -51,7 +53,7 @@ func TestParseFlagsAndEnv(t *testing.T) {
 	}
 	if cfg.ListenAddress != "127.0.0.1:9000" || cfg.LogLevel != slog.LevelDebug ||
 		cfg.CollectInterval != 2*time.Second || cfg.MaxFlows != 4096 || !cfg.EnablePprof ||
-		cfg.MetricsPath != "/m" || cfg.ShowVersion {
+		cfg.MetricsPath != "/m" || cfg.AttachMode != "fentry" || cfg.ShowVersion {
 		t.Errorf("unexpected config: %+v", cfg)
 	}
 }
@@ -77,6 +79,7 @@ func TestParseErrors(t *testing.T) {
 		{"too few flows", []string{"--max-flows", "10"}, nil, "max flows 10"},
 		{"too many flows", []string{"--max-flows", "99999999"}, nil, "max flows 99999999"},
 		{"rtt sample rate too high", []string{"--rtt-sample-rate", "99999999"}, nil, "rtt sample rate"},
+		{"bad attach mode", []string{"--attach-mode", "kprobe"}, nil, "unknown attach mode"},
 		{"empty ephemeral path", []string{"--ephemeral-range-path", ""}, nil, "must not be empty"},
 	}
 	for _, tt := range tests {

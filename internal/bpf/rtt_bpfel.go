@@ -34,9 +34,10 @@ type rttHist struct {
 //
 // Used for safe lookups in a Collection or CollectionSpec.
 const (
-	rttMapRtt             = "rtt"
-	rttProgHandleTcpProbe = "handle_tcp_probe"
-	rttVarRttSampleRate   = "rtt_sample_rate"
+	rttMapRtt                         = "rtt"
+	rttProgHandleRcvEstablishedFentry = "handle_rcv_established_fentry"
+	rttProgHandleTcpProbe             = "handle_tcp_probe"
+	rttVarRttSampleRate               = "rtt_sample_rate"
 )
 
 // loadRtt returns the embedded CollectionSpec for rtt.
@@ -81,7 +82,8 @@ type rttSpecs struct {
 //
 // It can be passed ebpf.CollectionSpec.Assign.
 type rttProgramSpecs struct {
-	HandleTcpProbe *ebpf.ProgramSpec `ebpf:"handle_tcp_probe"`
+	HandleRcvEstablishedFentry *ebpf.ProgramSpec `ebpf:"handle_rcv_established_fentry"`
+	HandleTcpProbe             *ebpf.ProgramSpec `ebpf:"handle_tcp_probe"`
 }
 
 // rttMapSpecs contains maps before they are loaded into the kernel.
@@ -138,11 +140,13 @@ type rttVariables struct {
 //
 // It can be passed to loadRttObjects or ebpf.CollectionSpec.LoadAndAssign.
 type rttPrograms struct {
-	HandleTcpProbe *ebpf.Program `ebpf:"handle_tcp_probe"`
+	HandleRcvEstablishedFentry *ebpf.Program `ebpf:"handle_rcv_established_fentry"`
+	HandleTcpProbe             *ebpf.Program `ebpf:"handle_tcp_probe"`
 }
 
 func (p *rttPrograms) Close() error {
 	return _RttClose(
+		p.HandleRcvEstablishedFentry,
 		p.HandleTcpProbe,
 	)
 }

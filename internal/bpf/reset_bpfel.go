@@ -35,10 +35,12 @@ const (
 //
 // Used for safe lookups in a Collection or CollectionSpec.
 const (
-	resetMapResets               = "resets"
-	resetProgHandleReceiveReset  = "handle_receive_reset"
-	resetProgHandleSendReset     = "handle_send_reset"
-	resetVarUnusedResetDirection = "unused_reset_direction"
+	resetMapResets                    = "resets"
+	resetProgHandleReceiveReset       = "handle_receive_reset"
+	resetProgHandleReceiveResetFentry = "handle_receive_reset_fentry"
+	resetProgHandleSendReset          = "handle_send_reset"
+	resetProgHandleSendResetFentry    = "handle_send_reset_fentry"
+	resetVarUnusedResetDirection      = "unused_reset_direction"
 )
 
 // loadReset returns the embedded CollectionSpec for reset.
@@ -83,8 +85,10 @@ type resetSpecs struct {
 //
 // It can be passed ebpf.CollectionSpec.Assign.
 type resetProgramSpecs struct {
-	HandleReceiveReset *ebpf.ProgramSpec `ebpf:"handle_receive_reset"`
-	HandleSendReset    *ebpf.ProgramSpec `ebpf:"handle_send_reset"`
+	HandleReceiveReset       *ebpf.ProgramSpec `ebpf:"handle_receive_reset"`
+	HandleReceiveResetFentry *ebpf.ProgramSpec `ebpf:"handle_receive_reset_fentry"`
+	HandleSendReset          *ebpf.ProgramSpec `ebpf:"handle_send_reset"`
+	HandleSendResetFentry    *ebpf.ProgramSpec `ebpf:"handle_send_reset_fentry"`
 }
 
 // resetMapSpecs contains maps before they are loaded into the kernel.
@@ -141,14 +145,18 @@ type resetVariables struct {
 //
 // It can be passed to loadResetObjects or ebpf.CollectionSpec.LoadAndAssign.
 type resetPrograms struct {
-	HandleReceiveReset *ebpf.Program `ebpf:"handle_receive_reset"`
-	HandleSendReset    *ebpf.Program `ebpf:"handle_send_reset"`
+	HandleReceiveReset       *ebpf.Program `ebpf:"handle_receive_reset"`
+	HandleReceiveResetFentry *ebpf.Program `ebpf:"handle_receive_reset_fentry"`
+	HandleSendReset          *ebpf.Program `ebpf:"handle_send_reset"`
+	HandleSendResetFentry    *ebpf.Program `ebpf:"handle_send_reset_fentry"`
 }
 
 func (p *resetPrograms) Close() error {
 	return _ResetClose(
 		p.HandleReceiveReset,
+		p.HandleReceiveResetFentry,
 		p.HandleSendReset,
+		p.HandleSendResetFentry,
 	)
 }
 

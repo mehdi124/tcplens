@@ -8,6 +8,7 @@ import (
 
 	"github.com/cilium/ebpf"
 	"github.com/cilium/ebpf/btf"
+	"github.com/cilium/ebpf/features"
 	"github.com/cilium/ebpf/link"
 	"github.com/cilium/ebpf/rlimit"
 
@@ -46,7 +47,7 @@ type feature struct {
 	configure func(*ebpf.CollectionSpec, Options) error
 }
 
-func features() []feature {
+func allFeatures() []feature {
 	return []feature{
 		{
 			name:     FeatureRetransmits,
@@ -54,6 +55,7 @@ func features() []feature {
 			flowMaps: []string{"retransmits"},
 			attach: [][]hook{{
 				{program: "handle_retransmit", target: "tcp:tcp_retransmit_skb", attachType: "tp_btf"},
+				{program: "handle_retransmit_fentry", target: "tcp_retransmit_skb", attachType: "fentry"},
 			}},
 		},
 		{
@@ -62,6 +64,7 @@ func features() []feature {
 			flowMaps: []string{"connect_start", "connect_latency", "connections"},
 			attach: [][]hook{{
 				{program: "handle_set_state", target: "sock:inet_sock_set_state", attachType: "tp_btf"},
+				{program: "handle_set_state_fentry", target: "tcp_set_state", attachType: "fentry"},
 			}},
 		},
 		{
@@ -70,6 +73,7 @@ func features() []feature {
 			flowMaps: []string{"rtt"},
 			attach: [][]hook{{
 				{program: "handle_tcp_probe", target: "tcp:tcp_probe", attachType: "tp_btf"},
+				{program: "handle_rcv_established_fentry", target: "tcp_rcv_established", attachType: "fentry"},
 			}},
 			enabled: func(o Options) bool { return o.RTTSampleRate > 0 },
 			configure: func(spec *ebpf.CollectionSpec, o Options) error {
@@ -81,8 +85,14 @@ func features() []feature {
 			spec:     loadReset,
 			flowMaps: []string{"resets"},
 			attach: [][]hook{
-				{{program: "handle_send_reset", target: "tcp:tcp_send_reset", attachType: "tp_btf"}},
-				{{program: "handle_receive_reset", target: "tcp:tcp_receive_reset", attachType: "tp_btf"}},
+				{
+					{program: "handle_send_reset", target: "tcp:tcp_send_reset", attachType: "tp_btf"},
+					{program: "handle_send_reset_fentry", target: "tcp_send_active_reset", attachType: "fentry"},
+				},
+				{
+					{program: "handle_receive_reset", target: "tcp:tcp_receive_reset", attachType: "tp_btf"},
+					{program: "handle_receive_reset_fentry", target: "tcp_reset", attachType: "fentry"},
+				},
 			},
 		},
 	}
@@ -121,6 +131,9 @@ func Load(opts Options) (_ *Programs, err error) {
 	if err := rlimit.RemoveMemlock(); err != nil {
 		return nil, fmt.Errorf("remove memlock limit: %w", err)
 	}
+	if err := features.HaveProgramType(ebpf.Tracing); err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrNoTracing, err)
+	}
 
 	p := &Programs{maps: map[string]*ebpf.Map{}}
 	defer func() {
@@ -129,7 +142,7 @@ func Load(opts Options) (_ *Programs, err error) {
 		}
 	}()
 
-	for _, f := range features() {
+	for _, f := range allFeatures() {
 		if f.enabled != nil && !f.enabled(opts) {
 			continue
 		}
@@ -194,7 +207,7 @@ func (p *Programs) loadFeature(f feature, opts Options) (err error) {
 	}()
 
 	for _, candidates := range f.attach {
-		prog, l, h, err := attachFirst(spec, coll.Maps, candidates)
+		prog, l, h, err := attachFirst(spec, coll.Maps, candidates, opts.AttachMode)
 		if err != nil {
 			return err
 		}
@@ -212,10 +225,13 @@ func (p *Programs) loadFeature(f feature, opts Options) (err error) {
 	return nil
 }
 
-// attachFirst loads and attaches the first candidate that works.
-func attachFirst(spec *ebpf.CollectionSpec, maps map[string]*ebpf.Map, candidates []hook) (*ebpf.Program, link.Link, hook, error) {
+// attachFirst loads and attaches the first candidate allowed by mode that works.
+func attachFirst(spec *ebpf.CollectionSpec, maps map[string]*ebpf.Map, candidates []hook, mode AttachMode) (*ebpf.Program, link.Link, hook, error) {
 	errs := make([]error, 0, len(candidates))
 	for _, h := range candidates {
+		if !mode.allows(h.attachType) {
+			continue
+		}
 		prog, err := loadProgram(spec, maps, h.program)
 		if err != nil {
 			errs = append(errs, fmt.Errorf("load %s (%s %s): %w", h.program, h.attachType, h.target, err))
@@ -224,10 +240,17 @@ func attachFirst(spec *ebpf.CollectionSpec, maps map[string]*ebpf.Map, candidate
 		l, err := link.AttachTracing(link.TracingOptions{Program: prog})
 		if err != nil {
 			_ = prog.Close()
+			if h.attachType == "fentry" && errors.Is(err, ebpf.ErrNotSupported) {
+				err = fmt.Errorf("%w (fentry needs BPF trampolines: CONFIG_DYNAMIC_FTRACE_WITH_DIRECT_CALLS, "+
+					"and Linux 6.0+ on arm64)", err)
+			}
 			errs = append(errs, fmt.Errorf("attach %s (%s %s): %w", h.program, h.attachType, h.target, err))
 			continue
 		}
 		return prog, l, h, nil
+	}
+	if len(errs) == 0 {
+		return nil, nil, hook{}, fmt.Errorf("no %s hook available", mode)
 	}
 	return nil, nil, hook{}, errors.Join(errs...)
 }

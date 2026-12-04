@@ -12,6 +12,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/cilium/ebpf"
+
 	"github.com/mehdi124/tcplens/internal/flow"
 	"github.com/mehdi124/tcplens/internal/hist"
 )
@@ -25,6 +27,45 @@ func requireBPF(t *testing.T) {
 	}
 	if os.Geteuid() != 0 {
 		t.Skip("eBPF tests need root")
+	}
+}
+
+// attachModes are the hook types every functional test runs with.
+var attachModes = []AttachMode{AttachTPBTF, AttachFentry}
+
+// load loads every feature with the given hook type and fails the test on any feature error.
+func load(t *testing.T, mode AttachMode) *Programs {
+	t.Helper()
+	p, err := Load(Options{MaxFlows: 1024, RTTSampleRate: 1, AttachMode: mode})
+	if mode == AttachFentry && errors.Is(err, ebpf.ErrNotSupported) {
+		// Some kernels (for example arm64 before 6.0, or builds without ftrace direct calls)
+		// have no BPF trampolines. Load reports it; the fallback cannot be exercised here.
+		t.Skipf("fentry is not supported by this kernel: %v", err)
+	}
+	if err != nil {
+		t.Fatalf("Load(%s): %v", mode, err)
+	}
+	t.Cleanup(func() {
+		if err := p.Close(); err != nil {
+			t.Errorf("Close: %v", err)
+		}
+	})
+	if f := p.Failures(); len(f) > 0 {
+		t.Fatalf("Load(%s) failures: %v", mode, f)
+	}
+	for _, i := range p.Info() {
+		if i.AttachType != string(mode) {
+			t.Errorf("%s attached as %s in mode %s", i.Program, i.AttachType, mode)
+		}
+	}
+	return p
+}
+
+func TestBPFFentryFallbackAttachesEveryFeature(t *testing.T) {
+	requireBPF(t)
+	p := load(t, AttachFentry)
+	if len(p.Info()) != 5 {
+		t.Errorf("Info() = %+v, want 5 fentry programs", p.Info())
 	}
 }
 
@@ -87,12 +128,12 @@ func TestBPFRTTDisabled(t *testing.T) {
 
 func TestBPFRTTMatchesInjectedDelay(t *testing.T) {
 	requireBPF(t)
-
-	p, err := Load(Options{MaxFlows: 1024, RTTSampleRate: 1})
-	if err != nil {
-		t.Fatalf("Load: %v", err)
+	for _, mode := range attachModes {
+		t.Run(string(mode), func(t *testing.T) { testBPFRTTMatchesInjectedDelay(t, load(t, mode)) })
 	}
-	t.Cleanup(func() { _ = p.Close() })
+}
+
+func testBPFRTTMatchesInjectedDelay(t *testing.T, p *Programs) {
 
 	// 10ms on loopback delays both directions: the RTT is about 20ms.
 	if out, err := exec.Command("tc", "qdisc", "add", "dev", "lo", "root", "netem", "delay", "10ms").CombinedOutput(); err != nil {
@@ -161,12 +202,12 @@ func TestBPFRTTMatchesInjectedDelay(t *testing.T) {
 
 func TestBPFCountsResets(t *testing.T) {
 	requireBPF(t)
-
-	p, err := Load(Options{MaxFlows: 1024})
-	if err != nil {
-		t.Fatalf("Load: %v", err)
+	for _, mode := range attachModes {
+		t.Run(string(mode), func(t *testing.T) { testBPFCountsResets(t, load(t, mode)) })
 	}
-	t.Cleanup(func() { _ = p.Close() })
+}
+
+func testBPFCountsResets(t *testing.T, p *Programs) {
 
 	ln, err := net.Listen("tcp4", "127.0.0.1:0")
 	if err != nil {
@@ -245,12 +286,12 @@ func TestBPFEnumsMatchGo(t *testing.T) {
 
 func TestBPFConnectLatencyAndConnections(t *testing.T) {
 	requireBPF(t)
-
-	p, err := Load(Options{MaxFlows: 1024})
-	if err != nil {
-		t.Fatalf("Load: %v", err)
+	for _, mode := range attachModes {
+		t.Run(string(mode), func(t *testing.T) { testBPFConnectLatencyAndConnections(t, load(t, mode)) })
 	}
-	t.Cleanup(func() { _ = p.Close() })
+}
+
+func testBPFConnectLatencyAndConnections(t *testing.T, p *Programs) {
 
 	ln, err := net.Listen("tcp4", "127.0.0.1:0")
 	if err != nil {
@@ -325,12 +366,12 @@ func TestBPFConnectLatencyAndConnections(t *testing.T) {
 
 func TestBPFCountsRetransmitsUnderPacketLoss(t *testing.T) {
 	requireBPF(t)
-
-	p, err := Load(Options{MaxFlows: 1024})
-	if err != nil {
-		t.Fatalf("Load: %v", err)
+	for _, mode := range attachModes {
+		t.Run(string(mode), func(t *testing.T) { testBPFCountsRetransmitsUnderPacketLoss(t, load(t, mode)) })
 	}
-	t.Cleanup(func() { _ = p.Close() })
+}
+
+func testBPFCountsRetransmitsUnderPacketLoss(t *testing.T, p *Programs) {
 
 	// Drop 10% of packets on loopback so TCP has to retransmit. Loss applies to both directions,
 	// so higher rates can stall the connection in retransmit back-off for many seconds.

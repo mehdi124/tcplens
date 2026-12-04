@@ -50,4 +50,12 @@ int BPF_PROG(handle_tcp_probe, struct sock *sk)
 	return 0;
 }
 
+/* Fallback: the function that raises tcp_probe. */
+SEC("fentry/tcp_rcv_established")
+int BPF_PROG(handle_rcv_established_fentry, struct sock *sk)
+{
+	sample_rtt(sk);
+	return 0;
+}
+
 char LICENSE[] SEC("license") = "Dual BSD/GPL";

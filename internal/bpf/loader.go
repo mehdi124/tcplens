@@ -17,6 +17,36 @@ type Options struct {
 	MaxFlows uint32
 	// RTTSampleRate samples one received segment in RTTSampleRate for RTT. 0 disables RTT.
 	RTTSampleRate uint32
+	// AttachMode chooses the hook type: AttachAuto (default) tries tp_btf and falls back to
+	// fentry, AttachTPBTF and AttachFentry use only that type.
+	AttachMode AttachMode
+}
+
+// AttachMode selects which kind of kernel hook programs attach to.
+type AttachMode string
+
+// Attach modes.
+const (
+	AttachAuto   AttachMode = "auto"
+	AttachTPBTF  AttachMode = "tp_btf"
+	AttachFentry AttachMode = "fentry"
+)
+
+// ParseAttachMode validates an attach mode name. The empty string means AttachAuto.
+func ParseAttachMode(s string) (AttachMode, error) {
+	switch m := AttachMode(s); m {
+	case "", AttachAuto:
+		return AttachAuto, nil
+	case AttachTPBTF, AttachFentry:
+		return m, nil
+	default:
+		return "", fmt.Errorf("unknown attach mode %q: want auto, tp_btf or fentry", s)
+	}
+}
+
+// allows reports whether hooks of the given type may be used.
+func (m AttachMode) allows(attachType string) bool {
+	return m == "" || m == AttachAuto || string(m) == attachType
 }
 
 // ProgramInfo describes one attached program, exported as tcplens_agent_bpf_program_info.
@@ -50,6 +80,10 @@ var (
 	// ErrNoBTF is returned when the kernel does not expose BTF type information.
 	ErrNoBTF = errors.New("kernel BTF not found at /sys/kernel/btf/vmlinux: tcplens needs a kernel built " +
 		"with CONFIG_DEBUG_INFO_BTF=y (see docs/getting-started.md#troubleshooting)")
+
+	// ErrNoTracing is returned when the kernel cannot run BPF tracing programs.
+	ErrNoTracing = errors.New("kernel does not support BPF tracing programs (tp_btf/fentry): " +
+		"tcplens needs Linux 5.8 or newer")
 
 	// ErrNoFeatures is returned when not a single feature could be loaded.
 	ErrNoFeatures = errors.New("no eBPF feature could be loaded")

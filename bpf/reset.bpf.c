@@ -56,4 +56,22 @@ int BPF_PROG(handle_receive_reset, struct sock *sk)
 	return 0;
 }
 
+/*
+ * Fallbacks. tcp_send_active_reset() only covers resets a socket sends on its own (abort,
+ * SO_LINGER 0, close with unread data), not resets sent in reply to unexpected segments.
+ */
+SEC("fentry/tcp_send_active_reset")
+int BPF_PROG(handle_send_reset_fentry, struct sock *sk)
+{
+	count_reset(sk, RESET_SENT);
+	return 0;
+}
+
+SEC("fentry/tcp_reset")
+int BPF_PROG(handle_receive_reset_fentry, struct sock *sk)
+{
+	count_reset(sk, RESET_RECEIVED);
+	return 0;
+}
+
 char LICENSE[] SEC("license") = "Dual BSD/GPL";

@@ -80,6 +80,7 @@ func run(ctx context.Context, args []string, getenv func(string) string, stdout,
 	progs, err := load(bpf.Options{
 		MaxFlows:      uint32(cfg.MaxFlows),
 		RTTSampleRate: uint32(cfg.RTTSampleRate),
+		AttachMode:    cfg.AttachMode,
 	})
 	if err != nil {
 		return fmt.Errorf("load eBPF programs: %w", err)
