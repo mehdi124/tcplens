@@ -1,0 +1,65 @@
+# Lima VM for developing tcplens on macOS.
+#
+#   make dev-vm      # create and start the VM (first run takes a few minutes)
+#   make dev-shell   # shell in the VM at this repository
+#
+# The VM runs Ubuntu 24.04 (kernel 6.8 with BTF) and has clang/LLVM, libbpf headers, bpftool,
+# Go, Docker and kind, so eBPF builds, BPF tests and e2e tests all run inside it.
+
+minimumLimaVersion: "1.0.0"
+
+images:
+  - location: "https://cloud-images.ubuntu.com/releases/noble/release/ubuntu-24.04-server-cloudimg-arm64.img"
+    arch: "aarch64"
+  - location: "https://cloud-images.ubuntu.com/releases/noble/release/ubuntu-24.04-server-cloudimg-amd64.img"
+    arch: "x86_64"
+
+cpus: 4
+memory: "8GiB"
+disk: "40GiB"
+
+mounts:
+  - location: "~"
+    writable: true
+
+containerd:
+  system: false
+  user: false
+
+provision:
+  - mode: system
+    script: |
+      #!/bin/bash
+      set -eux -o pipefail
+      export DEBIAN_FRONTEND=noninteractive
+      apt-get update
+      apt-get install -y --no-install-recommends \
+        build-essential clang llvm libbpf-dev libelf-dev zlib1g-dev pkg-config \
+        linux-tools-common "linux-tools-$(uname -r)" \
+        iproute2 iperf3 curl ca-certificates git make jq docker.io
+      usermod -aG docker "${LIMA_CIDATA_USER}"
+
+      # Go: latest stable release from go.dev.
+      arch=$(dpkg --print-architecture)
+      go_version=$(curl -fsSL "https://go.dev/VERSION?m=text" | head -n1)
+      curl -fsSL "https://go.dev/dl/${go_version}.linux-${arch}.tar.gz" | tar -C /usr/local -xz
+      echo 'export PATH=$PATH:/usr/local/go/bin:$HOME/go/bin' > /etc/profile.d/go.sh
+
+      # kind and kubectl for end-to-end tests.
+      kind_version=$(curl -fsSL https://api.github.com/repos/kubernetes-sigs/kind/releases/latest | jq -r .tag_name)
+      curl -fsSLo /usr/local/bin/kind "https://kind.sigs.k8s.io/dl/${kind_version}/kind-linux-${arch}"
+      kubectl_version=$(curl -fsSL https://dl.k8s.io/release/stable.txt)
+      curl -fsSLo /usr/local/bin/kubectl "https://dl.k8s.io/release/${kubectl_version}/bin/linux/${arch}/kubectl"
+      chmod +x /usr/local/bin/kind /usr/local/bin/kubectl
+
+probes:
+  - description: "eBPF toolchain and kernel BTF are ready"
+    script: |
+      #!/bin/bash
+      set -eux -o pipefail
+      test -f /sys/kernel/btf/vmlinux
+      command -v clang bpftool /usr/local/go/bin/go kind kubectl
+    hint: "Provisioning is still running or failed. See /var/log/cloud-init-output.log in the VM."
+
+message: |
+  tcplens dev VM is ready. Run `make dev-shell`, then `make test build`.
