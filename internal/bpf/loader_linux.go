@@ -87,7 +87,7 @@ func (p *Programs) Retransmits() ([]flow.Count, error) {
 
 // Close detaches all programs and frees their maps.
 func (p *Programs) Close() error {
-	var errs []error
+	errs := make([]error, 0, len(p.links)+1)
 	for _, l := range p.links {
 		errs = append(errs, l.Close())
 	}
@@ -107,7 +107,13 @@ func (o Options) withDefaults() Options {
 func verifierDetail(err error) error {
 	var ve *ebpf.VerifierError
 	if errors.As(err, &ve) {
-		return fmt.Errorf("%+v", ve)
+		return &verboseVerifierError{ve}
 	}
 	return err
 }
+
+// verboseVerifierError prints the whole verifier log and still unwraps to *ebpf.VerifierError.
+type verboseVerifierError struct{ ve *ebpf.VerifierError }
+
+func (e *verboseVerifierError) Error() string { return fmt.Sprintf("%+v", e.ve) }
+func (e *verboseVerifierError) Unwrap() error { return e.ve }
