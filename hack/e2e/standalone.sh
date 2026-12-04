@@ -1,0 +1,87 @@
+#!/usr/bin/env bash
+# End-to-end test of the agent in standalone mode against the running kernel.
+#
+# It starts the agent, injects packet loss on the loopback interface with tc netem, drives TCP
+# traffic with iperf3 and checks that tcplens_tcp_retransmits_total rises. Needs root, tc,
+# iperf3 and curl. Usage: hack/e2e/standalone.sh [path/to/tcplens-agent]
+set -euo pipefail
+
+AGENT=${1:-bin/tcplens-agent}
+PORT=${TCPLENS_E2E_PORT:-19890}
+IPERF_PORT=${TCPLENS_E2E_IPERF_PORT:-15201}
+LOSS=${TCPLENS_E2E_LOSS:-20%}
+BASE="http://127.0.0.1:${PORT}"
+WORK=$(mktemp -d)
+AGENT_PID=""
+IPERF_PID=""
+
+log() { printf '==> %s\n' "$*"; }
+fail() {
+	printf 'FAIL: %s\n' "$*" >&2
+	if [[ -f "${WORK}/agent.log" ]]; then
+		printf -- '--- agent log ---\n' >&2
+		cat "${WORK}/agent.log" >&2
+	fi
+	exit 1
+}
+
+cleanup() {
+	tc qdisc del dev lo root 2>/dev/null || true
+	[[ -n "${IPERF_PID}" ]] && kill "${IPERF_PID}" 2>/dev/null || true
+	[[ -n "${AGENT_PID}" ]] && kill "${AGENT_PID}" 2>/dev/null || true
+	rm -rf "${WORK}"
+}
+trap cleanup EXIT
+
+[[ ${EUID} -eq 0 ]] || fail "must run as root"
+for bin in tc iperf3 curl; do
+	command -v "${bin}" >/dev/null || fail "${bin} is not installed"
+done
+[[ -x "${AGENT}" ]] || fail "agent binary ${AGENT} not found; run make build first"
+
+retransmits() {
+	curl -sf "${BASE}/metrics" | awk '/^tcplens_tcp_retransmits_total\{/ { s += $NF } END { print s + 0 }'
+}
+
+wait_for() {
+	local what=$1 url=$2
+	for _ in $(seq 1 50); do
+		curl -sf "${url}" >/dev/null && return 0
+		sleep 0.2
+	done
+	fail "${what} did not respond at ${url}"
+}
+
+log "starting ${AGENT}"
+"${AGENT}" --listen-address "127.0.0.1:${PORT}" --collect-interval 1s >"${WORK}/agent.log" 2>&1 &
+AGENT_PID=$!
+wait_for "readiness" "${BASE}/readyz"
+curl -sf "${BASE}/healthz" >/dev/null || fail "/healthz failed"
+curl -sf "${BASE}/metrics" | grep -q '^tcplens_agent_bpf_program_info{' || fail "program info metric missing"
+
+before=$(retransmits)
+log "retransmits before traffic: ${before}"
+
+log "adding ${LOSS} packet loss on lo and sending traffic"
+tc qdisc add dev lo root netem loss "${LOSS}"
+iperf3 -s -p "${IPERF_PORT}" >/dev/null 2>&1 &
+IPERF_PID=$!
+sleep 1
+iperf3 -c 127.0.0.1 -p "${IPERF_PORT}" -t 3 -b 50M >/dev/null 2>&1 || true
+tc qdisc del dev lo root
+
+sleep 2 # let at least one collection run
+after=$(retransmits)
+log "retransmits after traffic: ${after}"
+(( after > before )) || fail "tcplens_tcp_retransmits_total did not increase (${before} -> ${after})"
+curl -sf "${BASE}/metrics" | grep -q "^tcplens_tcp_retransmits_total{.*port=\"${IPERF_PORT}\"" ||
+	fail "no series for the iperf3 port ${IPERF_PORT}"
+curl -sf "${BASE}/metrics" | grep -q '^tcplens_agent_collect_errors_total 0' || fail "collection errors reported"
+
+log "stopping agent"
+kill -TERM "${AGENT_PID}"
+wait "${AGENT_PID}" || fail "agent exited with an error"
+AGENT_PID=""
+grep -q '"shutting down"' "${WORK}/agent.log" || fail "agent did not shut down cleanly"
+
+log "PASS"

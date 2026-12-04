@@ -69,6 +69,10 @@ generate: ## Generate Go bindings for eBPF programs (needs clang)
 test-bpf: ## Run eBPF tests against the running kernel (Linux, root)
 	sudo -E env "PATH=$$PATH" TCPLENS_BPF_TESTS=1 $(GO) test -count=1 -v ./internal/bpf/...
 
+.PHONY: e2e-standalone
+e2e-standalone: build ## Run the standalone end-to-end test against the running kernel (Linux, root)
+	sudo hack/e2e/standalone.sh $(BIN_DIR)/tcplens-agent
+
 ##@ Docker (eBPF from macOS)
 
 .PHONY: docker-builder
@@ -82,6 +86,10 @@ docker-generate: ## Run `make generate` inside the builder image
 .PHONY: docker-test-bpf
 docker-test-bpf: ## Run eBPF tests inside a privileged builder container
 	$(DOCKER_RUN) env TCPLENS_BPF_TESTS=1 go test -count=1 -v ./internal/bpf/...
+
+.PHONY: docker-e2e-standalone
+docker-e2e-standalone: ## Run the standalone end-to-end test inside a privileged builder container
+	$(DOCKER_RUN) bash -c 'go build -o /tmp/tcplens-agent ./cmd/tcplens-agent && hack/e2e/standalone.sh /tmp/tcplens-agent'
 
 ##@ Build
 
