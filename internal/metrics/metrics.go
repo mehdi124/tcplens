@@ -35,6 +35,7 @@ type Metrics struct {
 	closed          *prometheus.CounterVec
 	connectDuration *histVec
 	rtt             *histVec
+	resets          *prometheus.CounterVec
 	collectErrors   prometheus.Counter
 	collectDuration prometheus.Histogram
 	programInfo     *prometheus.GaugeVec
@@ -67,6 +68,12 @@ func New(info version.Info, kernel string) *Metrics {
 			"Time from connect() to the end of the TCP handshake, by local and remote address, remote port and result.",
 			[]string{"local_addr", "remote_addr", "port", "result"},
 		),
+		resets: prometheus.NewCounterVec(prometheus.CounterOpts{
+			Namespace: namespace,
+			Subsystem: "tcp",
+			Name:      "resets_total",
+			Help:      "TCP resets sent or received, by local and remote address, service port, local role and direction.",
+		}, []string{"local_addr", "remote_addr", "port", "role", "direction"}),
 		rtt: newHistVec(
 			prometheus.BuildFQName(namespace, "tcp", "rtt_seconds"),
 			"Smoothed round-trip time of established TCP connections, sampled on received segments, "+
@@ -103,7 +110,7 @@ func New(info version.Info, kernel string) *Metrics {
 	buildInfo.WithLabelValues(info.Version, info.Commit, info.GoVersion, info.Platform, kernel).Set(1)
 
 	m.registry.MustRegister(
-		m.retransmits, m.opened, m.closed, m.connectDuration, m.rtt, m.collectErrors, m.collectDuration, m.programInfo, buildInfo,
+		m.retransmits, m.opened, m.closed, m.connectDuration, m.rtt, m.resets, m.collectErrors, m.collectDuration, m.programInfo, buildInfo,
 		collectors.NewGoCollector(),
 		collectors.NewProcessCollector(collectors.ProcessCollectorOpts{}),
 	)
@@ -145,6 +152,12 @@ func (m *Metrics) AddConnectionsClosed(l collector.FlowLabels, delta uint64) {
 // ObserveConnectLatency implements collector.Sink.
 func (m *Metrics) ObserveConnectLatency(l collector.ConnectLabels, delta hist.Hist) {
 	m.connectDuration.add(delta, l.LocalAddr, l.RemoteAddr, strconv.Itoa(int(l.Port)), l.Result)
+}
+
+// AddResets implements collector.Sink.
+func (m *Metrics) AddResets(l collector.ResetLabels, delta uint64) {
+	m.resets.WithLabelValues(l.LocalAddr, l.RemoteAddr, strconv.Itoa(int(l.Port)), string(l.Role), l.Direction).
+		Add(float64(delta))
 }
 
 // ObserveRTT implements collector.Sink.

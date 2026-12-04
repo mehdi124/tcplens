@@ -30,6 +30,8 @@ type Source interface {
 	ConnectLatency() ([]flow.HistCount, error)
 	// RTT returns smoothed RTT histograms of established flows.
 	RTT() ([]flow.HistCount, error)
+	// Resets returns counters whose Key.Tag is a flow.ResetDirection.
+	Resets() ([]flow.Count, error)
 }
 
 // FlowLabels identify a flow in standalone mode.
@@ -58,6 +60,15 @@ type ConnectLabels struct {
 	Result     string
 }
 
+// ResetLabels are the labels of tcplens_tcp_resets_total.
+type ResetLabels struct {
+	LocalAddr  string
+	RemoteAddr string
+	Port       uint16
+	Role       flow.Role
+	Direction  string
+}
+
 // Sink receives deltas and collection results.
 type Sink interface {
 	AddRetransmits(labels RetransmitLabels, delta uint64)
@@ -65,6 +76,7 @@ type Sink interface {
 	AddConnectionsClosed(labels FlowLabels, delta uint64)
 	ObserveConnectLatency(labels ConnectLabels, delta hist.Hist)
 	ObserveRTT(labels FlowLabels, delta hist.Hist)
+	AddResets(labels ResetLabels, delta uint64)
 	ObserveCollect(duration time.Duration, err error)
 }
 
@@ -90,6 +102,7 @@ type Collector struct {
 	connections    counterDeltas
 	connectLatency histDeltas
 	rtt            histDeltas
+	resets         counterDeltas
 	ready          atomic.Bool
 }
 
@@ -205,6 +218,20 @@ func (c *Collector) Collect() error {
 		}
 		for l, h := range deltas {
 			c.sink.ObserveRTT(l, h)
+		}
+	}
+
+	if counts, err := c.src.Resets(); err != nil {
+		errs = append(errs, fmt.Errorf("resets: %w", err))
+	} else {
+		deltas := map[ResetLabels]uint64{}
+		for _, d := range c.resets.update(counts) {
+			fl := c.flowLabels(d.Key)
+			l := ResetLabels{fl.LocalAddr, fl.RemoteAddr, fl.Port, fl.Role, flow.ResetDirection(d.Key.Tag).String()}
+			deltas[l] += d.Value
+		}
+		for l, d := range deltas {
+			c.sink.AddResets(l, d)
 		}
 	}
 

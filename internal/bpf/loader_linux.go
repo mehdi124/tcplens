@@ -21,6 +21,7 @@ var (
 	_ = rawFlowKey(retransmitFlowKey{})
 	_ = rawFlowKey(connectFlowKey{})
 	_ = rawFlowKey(rttFlowKey{})
+	_ = rawFlowKey(resetFlowKey{})
 	_ = hist.Hist{Slots: connectHist{}.Slots, SumMicros: connectHist{}.SumUs}
 )
 
@@ -73,6 +74,15 @@ func features() []feature {
 			enabled: func(o Options) bool { return o.RTTSampleRate > 0 },
 			configure: func(spec *ebpf.CollectionSpec, o Options) error {
 				return setVariable(spec, "rtt_sample_rate", o.RTTSampleRate)
+			},
+		},
+		{
+			name:     FeatureResets,
+			spec:     loadReset,
+			flowMaps: []string{"resets"},
+			attach: [][]hook{
+				{{program: "handle_send_reset", target: "tcp:tcp_send_reset", attachType: "tp_btf"}},
+				{{program: "handle_receive_reset", target: "tcp:tcp_receive_reset", attachType: "tp_btf"}},
 			},
 		},
 	}
@@ -260,6 +270,9 @@ func (p *Programs) Connections() ([]flow.Count, error) { return p.counts("connec
 
 // ConnectLatency returns connect latency histograms; Key.Tag is a flow.ConnectResult.
 func (p *Programs) ConnectLatency() ([]flow.HistCount, error) { return p.hists("connect_latency") }
+
+// Resets returns reset counters; Key.Tag is a flow.ResetDirection.
+func (p *Programs) Resets() ([]flow.Count, error) { return p.counts("resets") }
 
 // RTT returns smoothed RTT histograms of established flows.
 func (p *Programs) RTT() ([]flow.HistCount, error) { return p.hists("rtt") }

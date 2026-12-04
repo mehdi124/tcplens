@@ -40,6 +40,7 @@ const (
 	FeatureRetransmits = "retransmits"
 	FeatureConnections = "connections"
 	FeatureRTT         = "rtt"
+	FeatureResets      = "resets"
 )
 
 var (

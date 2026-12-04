@@ -120,3 +120,25 @@ const (
 	ConnOpened ConnEvent = iota + 1
 	ConnClosed
 )
+
+// ResetDirection tells whether a reset was sent or received. It matches enum reset_direction
+// in bpf/reset.bpf.c.
+type ResetDirection uint8
+
+// Reset directions.
+const (
+	ResetSent ResetDirection = iota + 1
+	ResetReceived
+)
+
+// String returns the direction label value, or "unknown".
+func (d ResetDirection) String() string {
+	switch d {
+	case ResetSent:
+		return "sent"
+	case ResetReceived:
+		return "received"
+	default:
+		return "unknown"
+	}
+}

@@ -48,7 +48,10 @@ func TestBPFLoadAndAttach(t *testing.T) {
 	for _, i := range p.Info() {
 		hooks[i.Hook] = i.AttachType
 	}
-	for _, want := range []string{"tcp:tcp_retransmit_skb", "sock:inet_sock_set_state", "tcp:tcp_probe"} {
+	for _, want := range []string{
+		"tcp:tcp_retransmit_skb", "sock:inet_sock_set_state", "tcp:tcp_probe",
+		"tcp:tcp_send_reset", "tcp:tcp_receive_reset",
+	} {
 		if hooks[want] != "tp_btf" {
 			t.Errorf("hook %s not attached as tp_btf: %v", want, hooks)
 		}
@@ -156,6 +159,66 @@ func TestBPFRTTMatchesInjectedDelay(t *testing.T) {
 	}
 }
 
+func TestBPFCountsResets(t *testing.T) {
+	requireBPF(t)
+
+	p, err := Load(Options{MaxFlows: 1024})
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	t.Cleanup(func() { _ = p.Close() })
+
+	ln, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = ln.Close() })
+	accepted := make(chan net.Conn, 1)
+	go func() {
+		c, err := ln.Accept()
+		if err == nil {
+			accepted <- c
+		}
+	}()
+	port := uint16(ln.Addr().(*net.TCPAddr).Port)
+
+	conn, err := net.Dial("tcp4", ln.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := <-accepted
+	t.Cleanup(func() { _ = srv.Close() })
+
+	// SO_LINGER 0 makes close() abort the connection with a RST.
+	if err := conn.(*net.TCPConn).SetLinger(0); err != nil {
+		t.Fatal(err)
+	}
+	_ = conn.Close()
+	_ = srv.SetReadDeadline(time.Now().Add(2 * time.Second))
+	_, _ = srv.Read(make([]byte, 1)) // returns once the RST arrived
+	time.Sleep(50 * time.Millisecond)
+
+	counts, err := p.Resets()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var clientSent, serverReceived uint64
+	for _, c := range counts {
+		switch {
+		case c.Key.RemotePort == port && flow.ResetDirection(c.Key.Tag) == flow.ResetSent:
+			clientSent += c.Value
+		case c.Key.LocalPort == port && flow.ResetDirection(c.Key.Tag) == flow.ResetReceived:
+			serverReceived += c.Value
+		}
+	}
+	if clientSent != 1 || serverReceived != 1 {
+		for _, c := range counts {
+			t.Logf("seen: %s = %d", c.Key, c.Value)
+		}
+		t.Errorf("client sent %d, server received %d resets; want 1 and 1", clientSent, serverReceived)
+	}
+}
+
 func TestBPFEnumsMatchGo(t *testing.T) {
 	results := map[flow.ConnectResult]connectConnectResult{
 		flow.ConnectOK:          connectConnectResultCONNECT_OK,
@@ -169,6 +232,10 @@ func TestBPFEnumsMatchGo(t *testing.T) {
 		if uint32(g) != uint32(c) {
 			t.Errorf("flow.ConnectResult %s = %d, C value %d", g, g, c)
 		}
+	}
+	if uint32(flow.ResetSent) != uint32(resetResetDirectionRESET_SENT) ||
+		uint32(flow.ResetReceived) != uint32(resetResetDirectionRESET_RECEIVED) {
+		t.Error("flow.ResetDirection does not match enum reset_direction")
 	}
 	if uint32(flow.ConnOpened) != uint32(connectConnEventCONN_OPENED) ||
 		uint32(flow.ConnClosed) != uint32(connectConnEventCONN_CLOSED) {

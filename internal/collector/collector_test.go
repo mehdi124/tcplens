@@ -24,6 +24,7 @@ type fakeSource struct {
 	conns   [][]flow.Count
 	latency [][]flow.HistCount
 	rtt     [][]flow.HistCount
+	resets  [][]flow.Count
 	connErr error
 }
 
@@ -39,6 +40,15 @@ func (f *fakeSource) Connections() ([]flow.Count, error) {
 		return nil, f.connErr
 	}
 	return f.conns[f.current(len(f.conns))], nil
+}
+
+func (f *fakeSource) Resets() ([]flow.Count, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if len(f.resets) == 0 {
+		return nil, nil
+	}
+	return f.resets[f.current(len(f.resets))], nil
 }
 
 func (f *fakeSource) RTT() ([]flow.HistCount, error) {
@@ -86,6 +96,7 @@ type fakeSink struct {
 	closed   map[FlowLabels]uint64
 	latency  map[ConnectLabels]hist.Hist
 	rtt      map[FlowLabels]hist.Hist
+	resets   map[ResetLabels]uint64
 }
 
 func newFakeSink() *fakeSink {
@@ -95,6 +106,7 @@ func newFakeSink() *fakeSink {
 		closed:  map[FlowLabels]uint64{},
 		latency: map[ConnectLabels]hist.Hist{},
 		rtt:     map[FlowLabels]hist.Hist{},
+		resets:  map[ResetLabels]uint64{},
 	}
 }
 
@@ -108,6 +120,12 @@ func (s *fakeSink) AddConnectionsClosed(l FlowLabels, d uint64) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.closed[l] += d
+}
+
+func (s *fakeSink) AddResets(l ResetLabels, d uint64) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.resets[l] += d
 }
 
 func (s *fakeSink) ObserveRTT(l FlowLabels, d hist.Hist) {
@@ -396,5 +414,27 @@ func TestCollectRTT(t *testing.T) {
 	want := FlowLabels{LocalAddr: "10.0.0.1", RemoteAddr: "10.0.0.2", Port: 443, Role: flow.RoleClient}
 	if got := sink.rtt[want]; got.Count() != 3 || got.SumMicros != 62_000 {
 		t.Errorf("rtt = %+v, want 3 values summing to 62000us", got)
+	}
+}
+
+func TestCollectResets(t *testing.T) {
+	sent := flow.Key{Local: client, Remote: server, LocalPort: 40001, RemotePort: 443, Tag: uint8(flow.ResetSent)}
+	recv := flow.Key{Local: client, Remote: server, LocalPort: 40001, RemotePort: 443, Tag: uint8(flow.ResetReceived)}
+	src := &fakeSource{
+		results: [][]flow.Count{nil},
+		resets:  [][]flow.Count{{{Key: sent, Value: 2}}, {{Key: sent, Value: 3}, {Key: recv, Value: 1}}},
+	}
+	sink := newFakeSink()
+	c := New(src, sink, Config{Logger: quietLog})
+	for i := 0; i < 2; i++ {
+		if err := c.Collect(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	base := ResetLabels{LocalAddr: "10.0.0.1", RemoteAddr: "10.0.0.2", Port: 443, Role: flow.RoleClient}
+	sentL, recvL := base, base
+	sentL.Direction, recvL.Direction = "sent", "received"
+	if sink.resets[sentL] != 3 || sink.resets[recvL] != 1 {
+		t.Errorf("resets = %v", sink.resets)
 	}
 }

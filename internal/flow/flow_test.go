@@ -129,3 +129,11 @@ func TestConnectResultString(t *testing.T) {
 		}
 	}
 }
+
+func TestResetDirectionString(t *testing.T) {
+	for d, want := range map[ResetDirection]string{ResetSent: "sent", ResetReceived: "received", 0: "unknown"} {
+		if got := d.String(); got != want {
+			t.Errorf("ResetDirection(%d) = %q, want %q", d, got, want)
+		}
+	}
+}

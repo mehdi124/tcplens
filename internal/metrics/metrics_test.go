@@ -169,3 +169,16 @@ func TestRTT(t *testing.T) {
 		}
 	}
 }
+
+func TestResets(t *testing.T) {
+	m := newTestMetrics()
+	m.AddResets(collector.ResetLabels{LocalAddr: "a", RemoteAddr: "b", Port: 443, Role: flow.RoleClient, Direction: "received"}, 2)
+	want := `
+# HELP tcplens_tcp_resets_total TCP resets sent or received, by local and remote address, service port, local role and direction.
+# TYPE tcplens_tcp_resets_total counter
+tcplens_tcp_resets_total{direction="received",local_addr="a",port="443",remote_addr="b",role="client"} 2
+`
+	if err := testutil.CollectAndCompare(m.resets, strings.NewReader(want)); err != nil {
+		t.Error(err)
+	}
+}

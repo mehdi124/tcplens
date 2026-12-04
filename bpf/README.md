@@ -6,6 +6,7 @@ Kernel-side eBPF programs, written in C and compiled with clang into BPF bytecod
 | --- | --- | --- |
 | `retransmit.bpf.c` | `tp_btf/tcp_retransmit_skb` | Counts TCP retransmissions per flow |
 | `rtt.bpf.c` | `tp_btf/tcp_probe` | Samples the smoothed RTT of received segments into per-flow histograms |
+| `reset.bpf.c` | `tp_btf/tcp_send_reset`, `tp_btf/tcp_receive_reset` | Counts resets sent and received per flow |
 | `connect.bpf.c` | `tp_btf/inet_sock_set_state` | Connect latency histograms by result, opened and closed connection counters |
 | `common.h` | — | Flow key, socket → flow helper, per-CPU counter helper |
 | `hist.h` | — | Log2 latency histograms (1 µs … ~8 s, 24 slots) aggregated per CPU |
