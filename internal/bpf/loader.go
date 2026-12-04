@@ -1,0 +1,28 @@
+package bpf
+
+import "errors"
+
+// DefaultMaxFlows is the default number of flows each per-flow map can hold.
+const DefaultMaxFlows = 65536
+
+// Options configures how programs are loaded.
+type Options struct {
+	// MaxFlows sets the size of per-flow LRU maps. Older flows are evicted when it is reached.
+	MaxFlows uint32
+}
+
+// ProgramInfo describes one attached program, exported as tcplens_agent_bpf_program_info.
+type ProgramInfo struct {
+	Program    string
+	Hook       string
+	AttachType string
+}
+
+var (
+	// ErrUnsupportedOS is returned when the agent runs on an operating system without eBPF.
+	ErrUnsupportedOS = errors.New("tcplens-agent requires Linux with eBPF support")
+
+	// ErrNoBTF is returned when the kernel does not expose BTF type information.
+	ErrNoBTF = errors.New("kernel BTF not found at /sys/kernel/btf/vmlinux: tcplens needs a kernel built " +
+		"with CONFIG_DEBUG_INFO_BTF=y (see docs/troubleshooting.md)")
+)
