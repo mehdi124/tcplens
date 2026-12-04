@@ -1,1 +1,91 @@
+<div align="center">
+
 # tcplens
+
+**eBPF-powered TCP latency and retransmit metrics for every Kubernetes pod — no sidecars, no tcpdump.**
+
+[![CI](https://github.com/mehdi124/tcplens/actions/workflows/ci.yml/badge.svg)](https://github.com/mehdi124/tcplens/actions/workflows/ci.yml)
+[![Go Report Card](https://goreportcard.com/badge/github.com/mehdi124/tcplens)](https://goreportcard.com/report/github.com/mehdi124/tcplens)
+[![License](https://img.shields.io/badge/license-Apache%202.0-blue.svg)](LICENSE)
+![Status](https://img.shields.io/badge/status-early%20development-orange)
+
+</div>
+
+> [!NOTE]
+> tcplens is in early development. The metrics below are the planned v0.1 contract and are being
+> built now. Star or watch the repo to follow progress.
+
+## Why tcplens?
+
+When a service gets slow, the first question is always the same: **is it the network or the
+application?** Answering it usually means `kubectl exec`, `tcpdump` and an hour of reading
+packet captures.
+
+tcplens answers it from the kernel, continuously, for every pod:
+
+- **Zero instrumentation.** No sidecars, no code changes, no service mesh. One DaemonSet.
+- **Per pod and per workload.** See retransmits, RTT and connect latency between `checkout` and
+  `payments`, not between two IP addresses.
+- **Built to stay on in production.** Events are aggregated inside the kernel with eBPF, so the
+  agent does no per-packet work in user space and never reads payloads.
+
+## What you get
+
+| Metric | Answers |
+| --- | --- |
+| `tcplens_tcp_retransmits_total` | Which pods are losing packets, and to which peers? |
+| `tcplens_tcp_rtt_seconds` | What is the real network round-trip time between two workloads? |
+| `tcplens_tcp_connect_duration_seconds` | Is connection setup slow, refused or timing out? |
+| `tcplens_tcp_resets_total` | Who is resetting connections? |
+| `tcplens_tcp_connections_opened_total` / `_closed_total` | Is a client opening a new connection for every request? |
+
+## Quick start
+
+Coming with v0.1:
+
+```bash
+helm repo add tcplens https://mehdi124.github.io/tcplens
+helm install tcplens tcplens/tcplens -n tcplens --create-namespace
+```
+
+## How it works
+
+```
+ kernel      tracepoints / fentry  ──►  per-CPU BPF maps  (counters, log2 histograms)
+                                               │
+ tcplens     read maps ─► add pod & workload labels ─► Prometheus /metrics
+```
+
+Small C programs attach to stable kernel tracepoints (with fentry/kprobe fallbacks), aggregate
+TCP events in BPF maps, and the Go agent turns them into Prometheus metrics labelled with
+Kubernetes metadata.
+
+## Requirements
+
+- Linux kernel 5.8+ with BTF (`/sys/kernel/btf/vmlinux`) — EKS, GKE, AKS, Ubuntu 22.04+,
+  Debian 12+ and RHEL 9 all qualify
+- cgroup v2 for per-pod attribution
+- Kubernetes 1.27+ (or run standalone on any Linux host)
+
+## Roadmap
+
+- [ ] TCP retransmit counters on a single host
+- [ ] RTT, connect latency, resets and connection churn
+- [ ] Pod and workload labels with bounded cardinality
+- [ ] Helm chart and Grafana dashboard
+- [ ] End-to-end tests with injected packet loss and delay
+- [ ] v0.1.0 release
+- [ ] Later: DNS latency, drop reasons, OTLP export, `kubectl tcplens top`
+
+## Documentation
+
+See [`docs/`](docs/). Every feature has its own page under [`docs/features/`](docs/features/).
+
+## Contributing
+
+Contributions are welcome! Read [CONTRIBUTING.md](CONTRIBUTING.md) to get started, and please
+report security issues as described in [SECURITY.md](SECURITY.md).
+
+## License
+
+[Apache License 2.0](LICENSE)
