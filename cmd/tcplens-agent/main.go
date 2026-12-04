@@ -29,7 +29,7 @@ func main() {
 	}
 }
 
-// run parses flags and runs the agent until ctx is cancelled.
+// run parses flags and runs the agent until ctx is canceled.
 func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	fs := flag.NewFlagSet("tcplens-agent", flag.ContinueOnError)
 	fs.SetOutput(stderr)
