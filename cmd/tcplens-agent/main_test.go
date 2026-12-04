@@ -145,7 +145,7 @@ func TestRunServesMetricsAndStopsOnCancel(t *testing.T) {
 		if err != nil {
 			t.Fatalf("run returned error: %v", err)
 		}
-	case <-time.After(5 * time.Second):
+	case <-time.After(10 * time.Second):
 		t.Fatal("run did not return after context cancel")
 	}
 	if !fake.closed.Load() {

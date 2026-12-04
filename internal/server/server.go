@@ -11,7 +11,9 @@ import (
 	"time"
 )
 
-const shutdownTimeout = 5 * time.Second
+// shutdownTimeout bounds how long in-flight requests may take to finish on shutdown. It is a
+// variable so tests can shorten it.
+var shutdownTimeout = 5 * time.Second
 
 // Config configures the HTTP server.
 type Config struct {
@@ -100,7 +102,13 @@ func (s *Server) Serve(ctx context.Context, ln net.Listener) error {
 	shutdownCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), shutdownTimeout)
 	defer cancel()
 	if err := s.http.Shutdown(shutdownCtx); err != nil {
-		return fmt.Errorf("shut down http server: %w", err)
+		// Connections that never send a request (for example a spare connection a client dialed
+		// but did not use) keep Shutdown waiting until the deadline. The agent is stopping
+		// anyway, so drop whatever is left instead of failing.
+		if !errors.Is(err, context.DeadlineExceeded) {
+			return fmt.Errorf("shut down http server: %w", err)
+		}
+		_ = s.http.Close()
 	}
 	if err := <-errc; err != nil && !errors.Is(err, http.ErrServerClosed) {
 		return fmt.Errorf("http server: %w", err)
