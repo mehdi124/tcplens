@@ -25,6 +25,12 @@ TAG      ?= $(VERSION)
 
 LIMA_VM  ?= tcplens
 
+BUILDER_IMAGE ?= tcplens-builder
+GOMODCACHE    ?= $(shell $(GO) env GOMODCACHE)
+# Extra `docker run` flags, e.g. to mount a local Go toolchain: DOCKER_EXTRA="-v /path/go:/usr/local/go:ro"
+DOCKER_EXTRA  ?=
+DOCKER_RUN    := docker run --rm --privileged -v $(CURDIR):/src -v $(GOMODCACHE):/root/go/pkg/mod $(DOCKER_EXTRA) $(BUILDER_IMAGE)
+
 ##@ General
 
 .PHONY: help
@@ -59,9 +65,23 @@ cover: test ## Open the unit test coverage report
 generate: ## Generate Go bindings for eBPF programs (needs clang)
 	$(GO) generate ./...
 
-.PHONY: vmlinux
-vmlinux: ## Regenerate bpf/headers/vmlinux.h from the running kernel (Linux)
-	bpftool btf dump file /sys/kernel/btf/vmlinux format c > bpf/headers/vmlinux.h
+.PHONY: test-bpf
+test-bpf: ## Run eBPF tests against the running kernel (Linux, root)
+	sudo -E env "PATH=$$PATH" TCPLENS_BPF_TESTS=1 $(GO) test -count=1 -v ./internal/bpf/...
+
+##@ Docker (eBPF from macOS)
+
+.PHONY: docker-builder
+docker-builder: ## Build the eBPF builder image
+	docker build -t $(BUILDER_IMAGE) hack/builder
+
+.PHONY: docker-generate
+docker-generate: ## Run `make generate` inside the builder image
+	$(DOCKER_RUN) go generate ./...
+
+.PHONY: docker-test-bpf
+docker-test-bpf: ## Run eBPF tests inside a privileged builder container
+	$(DOCKER_RUN) env TCPLENS_BPF_TESTS=1 go test -count=1 -v ./internal/bpf/...
 
 ##@ Build
 

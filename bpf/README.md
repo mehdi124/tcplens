@@ -2,7 +2,39 @@
 
 Kernel-side eBPF programs, written in C and compiled with clang into BPF bytecode.
 
-- `headers/` holds `vmlinux.h` (generated with `make vmlinux`) and shared headers.
-- Programs use CO-RE (`BPF_CORE_READ`), so one build runs on every supported kernel (5.8+ with BTF).
-- Go bindings are generated with [bpf2go](https://pkg.go.dev/github.com/cilium/ebpf/cmd/bpf2go)
-  into `internal/bpf` by `make generate`.
+| File | Hook | What it does |
+| --- | --- | --- |
+| `retransmit.bpf.c` | `tp_btf/tcp_retransmit_skb` | Counts TCP retransmissions per flow |
+| `common.h` | — | Flow key, socket → flow helper, per-CPU counter helper |
+
+## Headers
+
+- `headers/vmlinux.h` is a **minimal, hand-written** set of kernel types. Every struct is marked
+  `preserve_access_index`, so field offsets are relocated at load time against the running
+  kernel's BTF (CO-RE). Only the fields tcplens reads are listed, which keeps the repository small
+  and makes the kernel dependencies easy to review.
+- `headers/bpf/` holds the libbpf helper headers (`bpf_helpers.h`, `bpf_core_read.h`, ...),
+  vendored from libbpf so builds do not depend on the host's libbpf version.
+
+## Building
+
+Go bindings and compiled objects are generated with
+[bpf2go](https://pkg.go.dev/github.com/cilium/ebpf/cmd/bpf2go) into `internal/bpf` and committed,
+so building the agent never needs clang.
+
+```bash
+make generate            # Linux with clang
+make docker-generate     # anywhere with Docker (uses hack/builder)
+```
+
+## Rules
+
+- Prefer stable tracepoints (attached as `tp_btf`) over kprobes.
+- No unbounded loops, keep the stack small, read kernel memory through CO-RE helpers.
+- Never read packet payloads.
+
+## License
+
+The eBPF programs are dual-licensed `GPL-2.0-only OR BSD-2-Clause` (the kernel requires a
+GPL-compatible license for the helpers they use). The vendored libbpf headers are
+`LGPL-2.1 OR BSD-2-Clause`. The rest of tcplens is Apache-2.0.
