@@ -41,8 +41,16 @@ for bin in tc iperf3 curl; do
 done
 [[ -x "${AGENT}" ]] || fail "agent binary ${AGENT} not found; run make build first"
 
+# scrape prints /metrics. Checks grep its output from a variable: piping curl into grep -q
+# fails under pipefail when grep exits before curl has written everything.
+scrape() {
+	curl -sf "${BASE}/metrics"
+}
+
 retransmits() {
-	curl -sf "${BASE}/metrics" | awk '/^tcplens_tcp_retransmits_total\{/ { s += $NF } END { print s + 0 }'
+	local m
+	m=$(scrape) || fail "scrape failed"
+	awk '/^tcplens_tcp_retransmits_total\{/ { s += $NF } END { print s + 0 }' <<<"${m}"
 }
 
 wait_for() {
@@ -59,7 +67,7 @@ log "starting ${AGENT}"
 AGENT_PID=$!
 wait_for "readiness" "${BASE}/readyz"
 curl -sf "${BASE}/healthz" >/dev/null || fail "/healthz failed"
-curl -sf "${BASE}/metrics" | grep -q '^tcplens_agent_bpf_program_info{' || fail "program info metric missing"
+grep -q '^tcplens_agent_bpf_program_info{' <<<"$(scrape)" || fail "program info metric missing"
 
 before=$(retransmits)
 log "retransmits before traffic: ${before}"
@@ -76,15 +84,16 @@ sleep 2 # let at least one collection run
 after=$(retransmits)
 log "retransmits after traffic: ${after}"
 (( after > before )) || fail "tcplens_tcp_retransmits_total did not increase (${before} -> ${after})"
-curl -sf "${BASE}/metrics" | grep -q "^tcplens_tcp_retransmits_total{.*port=\"${IPERF_PORT}\"" ||
+metrics=$(scrape)
+grep -q "^tcplens_tcp_retransmits_total{.*port=\"${IPERF_PORT}\"" <<<"${metrics}" ||
 	fail "no series for the iperf3 port ${IPERF_PORT}"
-curl -sf "${BASE}/metrics" | grep -q '^tcplens_agent_collect_errors_total 0' || fail "collection errors reported"
+grep -q '^tcplens_agent_collect_errors_total 0' <<<"${metrics}" || fail "collection errors reported"
 
 log "checking connection metrics"
 # A port nobody listens on: the connect is refused.
 curl -s --max-time 2 "http://127.0.0.1:${REFUSED_PORT}/" >/dev/null 2>&1 || true
 sleep 2
-metrics=$(curl -sf "${BASE}/metrics")
+metrics=$(scrape)
 grep -q "^tcplens_tcp_connections_opened_total{.*port=\"${IPERF_PORT}\",.*role=\"client\"" <<<"${metrics}" ||
 	fail "no client connections opened to port ${IPERF_PORT}"
 grep -q "^tcplens_tcp_connections_opened_total{.*port=\"${IPERF_PORT}\",.*role=\"server\"" <<<"${metrics}" ||
