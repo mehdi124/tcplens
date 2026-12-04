@@ -50,7 +50,7 @@ sum by (remote_addr, port) (rate(tcplens_tcp_retransmits_total{state="SYN_SENT"}
 
 | | |
 | --- | --- |
-| Kernel hook | `tcp:tcp_retransmit_skb` tracepoint, attached as a BTF-enabled raw tracepoint (`tp_btf`) |
+| Kernel hook | `tcp:tcp_retransmit_skb` tracepoint, attached as a BTF-enabled raw tracepoint (`tp_btf`). Fallback: `fentry/tcp_retransmit_skb` |
 | Program | [`bpf/retransmit.bpf.c`](../../bpf/retransmit.bpf.c) |
 | Map | `retransmits`: per-CPU LRU hash, key = flow (addresses, ports, family, state), value = counter |
 
@@ -91,6 +91,7 @@ If the file cannot be read, the Linux default range `32768-60999` is used.
   talking to many thousands of peers this can be large. Per-pod and per-workload aggregation
   with bounded cardinality is on the roadmap.
 - IPv4 and IPv6 are supported. IPv4-mapped IPv6 addresses are reported as IPv4.
+- With the fentry fallback, retransmits that the kernel fails to send are counted too.
 
 ## Related metrics
 

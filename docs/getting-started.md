@@ -38,7 +38,11 @@ sudo ./bin/tcplens-agent
 
 ```json
 {"level":"INFO","msg":"starting tcplens-agent","version":"dev","kernel":"6.8.0-45-generic"}
-{"level":"INFO","msg":"attached eBPF program","program":"retransmit","hook":"tcp:tcp_retransmit_skb","attach_type":"tp_btf"}
+{"level":"INFO","msg":"attached eBPF program","program":"handle_retransmit","hook":"tcp:tcp_retransmit_skb","attach_type":"tp_btf"}
+{"level":"INFO","msg":"attached eBPF program","program":"handle_set_state","hook":"sock:inet_sock_set_state","attach_type":"tp_btf"}
+{"level":"INFO","msg":"attached eBPF program","program":"handle_tcp_probe","hook":"tcp:tcp_probe","attach_type":"tp_btf"}
+{"level":"INFO","msg":"attached eBPF program","program":"handle_send_reset","hook":"tcp:tcp_send_reset","attach_type":"tp_btf"}
+{"level":"INFO","msg":"attached eBPF program","program":"handle_receive_reset","hook":"tcp:tcp_receive_reset","attach_type":"tp_btf"}
 {"level":"INFO","msg":"serving metrics","address":":9890","path":"/metrics","collect_interval":"5s"}
 ```
 
@@ -68,7 +72,13 @@ tcplens_tcp_retransmits_total{local_addr="127.0.0.1",port="5201",remote_addr="12
 tcplens_tcp_retransmits_total{local_addr="127.0.0.1",port="5201",remote_addr="127.0.0.1",role="server",state="ESTABLISHED"} 3
 ```
 
-See [TCP retransmits](./features/retransmits.md) for what the labels mean and example queries.
+The same traffic also fills the other metrics:
+
+```bash
+curl -s localhost:9890/metrics | grep -E '^tcplens_tcp_(rtt_seconds_count|connections_opened_total|connect_duration_seconds_count)'
+```
+
+See the [feature pages](./features/) for what each metric and label means, with example queries.
 
 ## Scrape with Prometheus
 
@@ -90,6 +100,8 @@ Every flag can also be set with an environment variable: `--max-flows` becomes
 | `--metrics-path` | `/metrics` | Path where metrics are served |
 | `--collect-interval` | `5s` | How often kernel maps are read (minimum `100ms`) |
 | `--max-flows` | `65536` | Flows tracked per kernel map (1024 to 4194304); least recently used flows are evicted |
+| `--rtt-sample-rate` | `8` | Sample the RTT of one received segment in N; `1` samples every segment, `0` disables RTT |
+| `--attach-mode` | `auto` | Kernel hook type: `auto` (tp_btf, falling back to fentry), `tp_btf` or `fentry` |
 | `--log-level` | `info` | `debug`, `info`, `warn` or `error` |
 | `--enable-pprof` | `false` | Serve Go profiling endpoints under `/debug/pprof/` |
 | `--ephemeral-range-path` | `/proc/sys/net/ipv4/ip_local_port_range` | File with the ephemeral port range, used to tell clients from servers |
@@ -117,4 +129,7 @@ almost nothing.
 | `kernel BTF not found at /sys/kernel/btf/vmlinux` | Use a kernel built with `CONFIG_DEBUG_INFO_BTF=y` |
 | `operation not permitted` | Run as root or grant `CAP_BPF`, `CAP_PERFMON` and `CAP_SYS_RESOURCE` |
 | `listen on :9890: address already in use` | Pick another port with `--listen-address` |
+| `kernel does not support BPF tracing programs` | tcplens needs Linux 5.8+ with BTF |
+| `eBPF feature disabled: it could not be loaded on this kernel` (warning) | The other features keep working. The log line has the reason; please open an issue with it and `uname -r` |
+| `fentry needs BPF trampolines` | Only with `--attach-mode fentry`: the kernel has no fentry support. Use `auto` |
 | `load eBPF programs: ... verifier` | Please [open an issue](https://github.com/mehdi124/tcplens/issues) with the full error and `uname -r` |

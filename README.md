@@ -12,8 +12,8 @@
 </div>
 
 > [!NOTE]
-> tcplens is in early development. Retransmit metrics work today in standalone mode; the rest of
-> the table below is the planned v0.1 contract. Star or watch the repo to follow progress.
+> tcplens is in early development. All the metrics below work today in standalone mode (one Linux
+> host); Kubernetes labels and the Helm chart are next. Star or watch the repo to follow progress.
 
 ## Why tcplens?
 
@@ -34,10 +34,10 @@ tcplens answers it from the kernel, continuously, for every pod:
 | Metric | Answers |
 | --- | --- |
 | [`tcplens_tcp_retransmits_total`](docs/features/retransmits.md) | Which pods are losing packets, and to which peers? |
-| `tcplens_tcp_rtt_seconds` | What is the real network round-trip time between two workloads? |
-| `tcplens_tcp_connect_duration_seconds` | Is connection setup slow, refused or timing out? |
-| `tcplens_tcp_resets_total` | Who is resetting connections? |
-| `tcplens_tcp_connections_opened_total` / `_closed_total` | Is a client opening a new connection for every request? |
+| [`tcplens_tcp_rtt_seconds`](docs/features/rtt.md) | What is the real network round-trip time between two workloads? |
+| [`tcplens_tcp_connect_duration_seconds`](docs/features/connect-latency.md) | Is connection setup slow, refused or timing out? |
+| [`tcplens_tcp_resets_total`](docs/features/resets.md) | Who is resetting connections? |
+| [`tcplens_tcp_connections_opened_total` / `_closed_total`](docs/features/connections.md) | Is a client opening a new connection for every request? |
 
 ## Quick start
 
@@ -67,7 +67,7 @@ helm install tcplens tcplens/tcplens -n tcplens --create-namespace
  tcplens     read maps ─► add pod & workload labels ─► Prometheus /metrics
 ```
 
-Small C programs attach to stable kernel tracepoints (with fentry/kprobe fallbacks), aggregate
+Small C programs attach to stable kernel tracepoints (with fentry fallbacks), aggregate
 TCP events in BPF maps, and the Go agent turns them into Prometheus metrics labelled with
 Kubernetes metadata.
 
@@ -81,7 +81,7 @@ Kubernetes metadata.
 ## Roadmap
 
 - [x] TCP retransmit counters on a single host
-- [ ] RTT, connect latency, resets and connection churn
+- [x] RTT, connect latency, resets and connection churn (IPv4 and IPv6)
 - [ ] Pod and workload labels with bounded cardinality
 - [ ] Helm chart and Grafana dashboard
 - [ ] End-to-end tests with injected packet loss and delay
