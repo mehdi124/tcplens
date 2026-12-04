@@ -1,0 +1,58 @@
+# --- Build output ---
+/bin/
+/dist/
+/out/
+*.exe
+*.test
+*.prof
+
+# --- Go ---
+coverage.out
+coverage.html
+*.coverprofile
+go.work
+go.work.sum
+vendor/
+
+# --- eBPF build intermediates (generated bpf2go files are committed) ---
+bpf/**/*.o
+!internal/bpf/*_bpfel.o
+!internal/bpf/*_bpfeb.o
+
+# --- Kubernetes / local tooling ---
+/kubeconfig*
+*.kubeconfig
+/.kind/
+/.lima/
+/tmp/
+/charts/*.tgz
+deploy/helm/**/charts/*.tgz
+
+# --- Test artifacts ---
+/test/e2e/_artifacts/
+/test/bench/results/
+
+# --- Editors and OS ---
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+.DS_Store
+Thumbs.db
+
+# --- Env and secrets ---
+.env
+.env.*
+!.env.example
+
+# --- Private design docs (kept locally only) ---
+docs/design/target_design.md
+docs/design/implementation_phases.md
+
+# --- Local assistant tooling ---
+.claude/
+CLAUDE.md
+AGENTS.md
+.cursor/
+.aider*
