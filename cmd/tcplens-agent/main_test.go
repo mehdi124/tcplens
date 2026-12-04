@@ -5,10 +5,18 @@ import (
 	"context"
 	"errors"
 	"flag"
+	"io"
+	"net"
+	"net/http"
+	"net/netip"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/mehdi124/tcplens/internal/bpf"
+	"github.com/mehdi124/tcplens/internal/flow"
 )
 
 // syncBuffer is a bytes.Buffer safe for one writer goroutine and one reader.
@@ -29,9 +37,42 @@ func (b *syncBuffer) String() string {
 	return b.buf.String()
 }
 
+// fakePrograms stands in for loaded eBPF programs.
+type fakePrograms struct {
+	counts []flow.Count
+	closed atomic.Bool
+	opts   bpf.Options
+}
+
+func (f *fakePrograms) Retransmits() ([]flow.Count, error) { return f.counts, nil }
+func (f *fakePrograms) Close() error                       { f.closed.Store(true); return nil }
+func (f *fakePrograms) Info() []bpf.ProgramInfo {
+	return []bpf.ProgramInfo{{Program: "retransmit", Hook: "tcp:tcp_retransmit_skb", AttachType: "tp_btf"}}
+}
+
+func (f *fakePrograms) load(opts bpf.Options) (programs, error) {
+	f.opts = opts
+	return f, nil
+}
+
+func noEnv(string) string { return "" }
+
+func failLoader(bpf.Options) (programs, error) { return nil, bpf.ErrNoBTF }
+
+func freeAddr(t *testing.T) string {
+	t.Helper()
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	addr := ln.Addr().String()
+	_ = ln.Close()
+	return addr
+}
+
 func TestRunVersion(t *testing.T) {
 	var out, errOut bytes.Buffer
-	if err := run(context.Background(), []string{"--version"}, &out, &errOut); err != nil {
+	if err := run(context.Background(), []string{"--version"}, noEnv, &out, &errOut, failLoader); err != nil {
 		t.Fatalf("run --version: %v", err)
 	}
 	if !strings.HasPrefix(out.String(), "tcplens ") {
@@ -39,21 +80,22 @@ func TestRunVersion(t *testing.T) {
 	}
 }
 
-func TestRunFlagErrors(t *testing.T) {
+func TestRunErrors(t *testing.T) {
 	tests := []struct {
 		name    string
 		args    []string
 		wantErr string
 		wantIs  error
 	}{
-		{name: "invalid log level", args: []string{"--log-level", "loud"}, wantErr: "invalid --log-level"},
+		{name: "invalid log level", args: []string{"--log-level", "loud"}, wantErr: "invalid log level"},
 		{name: "unknown flag", args: []string{"--nope"}, wantErr: "flag provided but not defined"},
 		{name: "help", args: []string{"--help"}, wantIs: flag.ErrHelp},
+		{name: "load failure", args: []string{"--ephemeral-range-path", "/nonexistent"}, wantIs: bpf.ErrNoBTF},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			var out, errOut bytes.Buffer
-			err := run(context.Background(), tt.args, &out, &errOut)
+			err := run(context.Background(), tt.args, noEnv, &out, &errOut, failLoader)
 			if err == nil {
 				t.Fatal("expected an error")
 			}
@@ -67,12 +109,35 @@ func TestRunFlagErrors(t *testing.T) {
 	}
 }
 
-func TestRunStopsOnCancel(t *testing.T) {
+func TestRunServesMetricsAndStopsOnCancel(t *testing.T) {
+	addr := freeAddr(t)
+	fake := &fakePrograms{counts: []flow.Count{{
+		Key: flow.Key{
+			Local: netip.MustParseAddr("10.0.0.1"), Remote: netip.MustParseAddr("10.0.0.2"),
+			LocalPort: 40000, RemotePort: 443, State: flow.StateEstablished,
+		},
+		Value: 7,
+	}}}
+
 	ctx, cancel := context.WithCancel(context.Background())
 	var out bytes.Buffer
 	var errOut syncBuffer
 	done := make(chan error, 1)
-	go func() { done <- run(ctx, nil, &out, &errOut) }()
+	go func() {
+		done <- run(ctx, []string{"--listen-address", addr, "--max-flows", "4096", "--ephemeral-range-path", "/nonexistent"},
+			noEnv, &out, &errOut, fake.load)
+	}()
+
+	body := waitForReady(t, "http://"+addr)
+	for _, want := range []string{
+		`tcplens_tcp_retransmits_total{local_addr="10.0.0.1",port="443",remote_addr="10.0.0.2",role="client",state="ESTABLISHED"} 7`,
+		`tcplens_agent_bpf_program_info{attach_type="tp_btf",hook="tcp:tcp_retransmit_skb",program="retransmit"} 1`,
+		"tcplens_agent_build_info{",
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("/metrics missing %q", want)
+		}
+	}
 
 	cancel()
 	select {
@@ -80,13 +145,62 @@ func TestRunStopsOnCancel(t *testing.T) {
 		if err != nil {
 			t.Fatalf("run returned error: %v", err)
 		}
-	case <-time.After(2 * time.Second):
+	case <-time.After(5 * time.Second):
 		t.Fatal("run did not return after context cancel")
 	}
+	if !fake.closed.Load() {
+		t.Error("programs were not closed on shutdown")
+	}
+	if fake.opts.MaxFlows != 4096 {
+		t.Errorf("MaxFlows passed to loader = %d, want 4096", fake.opts.MaxFlows)
+	}
 	logs := errOut.String()
-	for _, want := range []string{"starting tcplens-agent", "shutting down"} {
+	for _, want := range []string{"starting tcplens-agent", "attached eBPF program", "shutting down"} {
 		if !strings.Contains(logs, want) {
 			t.Errorf("logs missing %q: %s", want, logs)
 		}
 	}
+}
+
+func TestRunReturnsServerError(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+
+	fake := &fakePrograms{}
+	var out bytes.Buffer
+	var errOut syncBuffer
+	err = run(context.Background(), []string{"--listen-address", ln.Addr().String(), "--ephemeral-range-path", "/nonexistent"},
+		noEnv, &out, &errOut, fake.load)
+	if err == nil || !strings.Contains(err.Error(), "listen on") {
+		t.Fatalf("error = %v, want listen error", err)
+	}
+	if !fake.closed.Load() {
+		t.Error("programs were not closed after a server failure")
+	}
+}
+
+// waitForReady polls /readyz until the first collection succeeded, then returns /metrics.
+func waitForReady(t *testing.T, base string) string {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		if resp, err := http.Get(base + "/readyz"); err == nil {
+			_ = resp.Body.Close()
+			if resp.StatusCode == http.StatusOK {
+				resp, err := http.Get(base + "/metrics")
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer resp.Body.Close()
+				b, _ := io.ReadAll(resp.Body)
+				return string(b)
+			}
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	t.Fatal("agent did not become ready")
+	return ""
 }

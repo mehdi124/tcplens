@@ -1,0 +1,146 @@
+// Package config parses and validates the agent's configuration from flags and environment
+// variables. Every flag --foo-bar can also be set with TCPLENS_FOO_BAR; flags win over the
+// environment.
+package config
+
+import (
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"log/slog"
+	"net"
+	"os"
+	"strings"
+	"time"
+
+	"github.com/mehdi124/tcplens/internal/bpf"
+	"github.com/mehdi124/tcplens/internal/collector"
+	"github.com/mehdi124/tcplens/internal/flow"
+)
+
+// EnvPrefix prefixes the environment variable of every flag.
+const EnvPrefix = "TCPLENS_"
+
+// Limits for validated values.
+const (
+	MinCollectInterval = 100 * time.Millisecond
+	MinMaxFlows        = 1024
+	MaxMaxFlows        = 1 << 22
+)
+
+// Config is the agent configuration.
+type Config struct {
+	ListenAddress      string
+	MetricsPath        string
+	CollectInterval    time.Duration
+	MaxFlows           uint
+	LogLevel           slog.Level
+	EnablePprof        bool
+	EphemeralRangePath string
+	ShowVersion        bool
+}
+
+// Parse reads configuration from args and the environment (via getenv, usually os.Getenv).
+// Usage and parse errors are written to output. It returns flag.ErrHelp for -h/--help.
+func Parse(args []string, getenv func(string) string, output io.Writer) (Config, error) {
+	var (
+		cfg      Config
+		logLevel string
+	)
+	fs := flag.NewFlagSet("tcplens-agent", flag.ContinueOnError)
+	fs.SetOutput(output)
+	fs.StringVar(&cfg.ListenAddress, "listen-address", ":9890", "address of the HTTP server for metrics and health checks")
+	fs.StringVar(&cfg.MetricsPath, "metrics-path", "/metrics", "path where metrics are served")
+	fs.DurationVar(&cfg.CollectInterval, "collect-interval", collector.DefaultInterval, "how often kernel maps are read")
+	fs.UintVar(&cfg.MaxFlows, "max-flows", bpf.DefaultMaxFlows, "flows tracked per kernel map; the least recently used are evicted")
+	fs.StringVar(&logLevel, "log-level", "info", "log level: debug, info, warn or error")
+	fs.BoolVar(&cfg.EnablePprof, "enable-pprof", false, "serve Go profiling endpoints under /debug/pprof/")
+	fs.StringVar(&cfg.EphemeralRangePath, "ephemeral-range-path", flow.EphemeralRangePath,
+		"file with the local ephemeral port range, used to tell clients from servers")
+	fs.BoolVar(&cfg.ShowVersion, "version", false, "print version information and exit")
+	fs.Usage = func() {
+		_, _ = fmt.Fprintf(output, "Usage: tcplens-agent [flags]\n\n"+
+			"Every flag can also be set with an environment variable, e.g. --max-flows as %sMAX_FLOWS.\n\n", EnvPrefix)
+		fs.PrintDefaults()
+	}
+
+	if err := fs.Parse(args); err != nil {
+		return Config{}, err
+	}
+	if fs.NArg() > 0 {
+		return Config{}, fmt.Errorf("unexpected arguments: %s", strings.Join(fs.Args(), " "))
+	}
+	if err := applyEnv(fs, getenv); err != nil {
+		return Config{}, err
+	}
+	if err := cfg.LogLevel.UnmarshalText([]byte(logLevel)); err != nil {
+		return Config{}, fmt.Errorf("invalid log level %q: want debug, info, warn or error", logLevel)
+	}
+	if err := cfg.Validate(); err != nil {
+		return Config{}, err
+	}
+	return cfg, nil
+}
+
+// EnvName returns the environment variable for a flag name, e.g. max-flows -> TCPLENS_MAX_FLOWS.
+func EnvName(flagName string) string {
+	return EnvPrefix + strings.ToUpper(strings.ReplaceAll(flagName, "-", "_"))
+}
+
+// applyEnv sets every flag not given on the command line from its environment variable.
+func applyEnv(fs *flag.FlagSet, getenv func(string) string) error {
+	set := map[string]bool{}
+	fs.Visit(func(f *flag.Flag) { set[f.Name] = true })
+
+	var errs []error
+	fs.VisitAll(func(f *flag.Flag) {
+		if set[f.Name] || f.Name == "version" {
+			return
+		}
+		name := EnvName(f.Name)
+		if v, ok := lookup(getenv, name); ok {
+			if err := fs.Set(f.Name, v); err != nil {
+				errs = append(errs, fmt.Errorf("invalid %s=%q: %w", name, v, err))
+			}
+		}
+	})
+	return errors.Join(errs...)
+}
+
+func lookup(getenv func(string) string, name string) (string, bool) {
+	v := strings.TrimSpace(getenv(name))
+	return v, v != ""
+}
+
+// Validate checks that values are usable.
+func (c Config) Validate() error {
+	var errs []error
+	if _, _, err := net.SplitHostPort(c.ListenAddress); err != nil {
+		errs = append(errs, fmt.Errorf("invalid listen address %q: %w", c.ListenAddress, err))
+	}
+	switch {
+	case !strings.HasPrefix(c.MetricsPath, "/"):
+		errs = append(errs, fmt.Errorf("metrics path %q must start with /", c.MetricsPath))
+	case c.MetricsPath == "/" || c.MetricsPath == "/healthz" || c.MetricsPath == "/readyz" ||
+		strings.HasPrefix(c.MetricsPath, "/debug/"):
+		errs = append(errs, fmt.Errorf("metrics path %q clashes with a built-in endpoint", c.MetricsPath))
+	case strings.ContainsAny(c.MetricsPath, " {}"):
+		errs = append(errs, fmt.Errorf("metrics path %q contains invalid characters", c.MetricsPath))
+	}
+	if c.CollectInterval < MinCollectInterval {
+		errs = append(errs, fmt.Errorf("collect interval %s is below the minimum of %s", c.CollectInterval, MinCollectInterval))
+	}
+	if c.MaxFlows < MinMaxFlows || c.MaxFlows > MaxMaxFlows {
+		errs = append(errs, fmt.Errorf("max flows %d must be between %d and %d", c.MaxFlows, MinMaxFlows, MaxMaxFlows))
+	}
+	if c.EphemeralRangePath == "" {
+		errs = append(errs, errors.New("ephemeral range path must not be empty"))
+	}
+	return errors.Join(errs...)
+}
+
+// FromOS parses os.Args and the process environment.
+func FromOS(output io.Writer) (Config, error) {
+	return Parse(os.Args[1:], os.Getenv, output)
+}
