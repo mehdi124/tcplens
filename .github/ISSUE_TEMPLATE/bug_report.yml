@@ -1,0 +1,50 @@
+name: Bug report
+description: Something does not work as documented
+labels: ["bug", "triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting! Security problems should be reported privately, see SECURITY.md.
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: What did you see, and what did you expect to see?
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Install tcplens with ...
+        2. Run ...
+        3. Query ...
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: tcplens version
+      placeholder: "output of `tcplens-agent --version` or the image tag"
+    validations:
+      required: true
+  - type: input
+    id: kernel
+    attributes:
+      label: Kernel and distribution
+      placeholder: "uname -r, e.g. 6.1.0-18-cloud-amd64 on Debian 12"
+    validations:
+      required: true
+  - type: input
+    id: kubernetes
+    attributes:
+      label: Kubernetes version and platform
+      placeholder: "e.g. v1.31 on EKS, kind, k3s, or standalone (no Kubernetes)"
+  - type: textarea
+    id: logs
+    attributes:
+      label: Agent logs
+      description: Logs from the agent pod, ideally with `--log-level=debug`.
+      render: shell
