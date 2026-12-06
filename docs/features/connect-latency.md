@@ -15,7 +15,7 @@ tcplens_tcp_connect_duration_seconds_count{local_addr="10.0.0.1",remote_addr="10
 
 | Label | Meaning |
 | --- | --- |
-| `local_addr` | Address the connection was made from |
+| `local_addr` | Address the connection was made from (in Kubernetes mode: [pod and workload labels](./kubernetes-labels.md)) |
 | `remote_addr`, `port` | The address and port being connected to |
 | `result` | How the attempt ended, see below |
 

@@ -12,7 +12,7 @@ tcplens_tcp_resets_total{local_addr="10.0.0.1",remote_addr="10.0.0.7",port="443"
 
 | Label | Meaning |
 | --- | --- |
-| `local_addr`, `remote_addr` | The two ends of the connection |
+| `local_addr`, `remote_addr` | The two ends of the connection (in Kubernetes mode: [pod and workload labels](./kubernetes-labels.md)) |
 | `port` | The service port (see [how roles are decided](./retransmits.md#how-roles-are-decided)) |
 | `role` | `client`, `server` or `unknown` |
 | `direction` | `sent`: this host reset the connection; `received`: the peer did |

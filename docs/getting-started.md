@@ -1,7 +1,9 @@
 # Getting started
 
 This page runs tcplens in **standalone mode**: a single binary on one Linux host, exporting
-Prometheus metrics. Kubernetes deployment with a Helm chart is coming in a later release.
+Prometheus metrics labeled by IP address. In a Kubernetes pod the agent labels flows by pod and
+workload instead (see [Kubernetes labels](./features/kubernetes-labels.md)); the Helm chart is
+coming in a later release.
 
 ## Requirements
 
@@ -38,6 +40,7 @@ sudo ./bin/tcplens-agent
 
 ```json
 {"level":"INFO","msg":"starting tcplens-agent","version":"dev","kernel":"6.8.0-45-generic"}
+{"level":"INFO","msg":"labeling flows","mode":"standalone","max_peers":50,"idle_timeout":"15m0s"}
 {"level":"INFO","msg":"attached eBPF program","program":"handle_retransmit","hook":"tcp:tcp_retransmit_skb","attach_type":"tp_btf"}
 {"level":"INFO","msg":"attached eBPF program","program":"handle_set_state","hook":"sock:inet_sock_set_state","attach_type":"tp_btf"}
 {"level":"INFO","msg":"attached eBPF program","program":"handle_tcp_probe","hook":"tcp:tcp_probe","attach_type":"tp_btf"}
@@ -101,6 +104,11 @@ Every flag can also be set with an environment variable: `--max-flows` becomes
 | `--collect-interval` | `5s` | How often kernel maps are read (minimum `100ms`) |
 | `--max-flows` | `65536` | Flows tracked per kernel map (1024 to 4194304); least recently used flows are evicted |
 | `--rtt-sample-rate` | `8` | Sample the RTT of one received segment in N; `1` samples every segment, `0` disables RTT |
+| `--max-peers` | `50` | Remote peers labeled per local pod or address; the rest are labeled `other`. `0` disables the limit ([details](./features/cardinality.md)) |
+| `--idle-timeout` | `15m` | Drop series and release peer slots after this long without traffic |
+| `--kubernetes` | `auto` | Label flows by pod and workload: `auto` (in a pod, or with `--kubeconfig`), `true` or `false` ([details](./features/kubernetes-labels.md)) |
+| `--kubeconfig` | | kubeconfig file for Kubernetes mode; empty uses the in-cluster service account |
+| `--cgroup-root` | `/sys/fs/cgroup` | Mount point of the host cgroup v2 file system, used to find the pod of each socket |
 | `--attach-mode` | `auto` | Kernel hook type: `auto` (tp_btf, falling back to fentry), `tp_btf` or `fentry` |
 | `--log-level` | `info` | `debug`, `info`, `warn` or `error` |
 | `--enable-pprof` | `false` | Serve Go profiling endpoints under `/debug/pprof/` |
@@ -132,4 +140,6 @@ almost nothing.
 | `kernel does not support BPF tracing programs` | tcplens needs Linux 5.8+ with BTF |
 | `eBPF feature disabled: it could not be loaded on this kernel` (warning) | The other features keep working. The log line has the reason; please open an issue with it and `uname -r` |
 | `fentry needs BPF trampolines` | Only with `--attach-mode fentry`: the kernel has no fentry support. Use `auto` |
+| `connect to Kubernetes (use --kubernetes=false outside a cluster)` | The agent found `KUBERNETES_SERVICE_HOST` or `--kubeconfig` but cannot reach the API server. Fix the kubeconfig, or run with `--kubernetes=false` |
+| `pods on the host network cannot be identified` (warning) | No cgroup v2 at `--cgroup-root`; pods are found by IP address only. Mount the host's `/sys/fs/cgroup` or set `--cgroup-root` |
 | `load eBPF programs: ... verifier` | Please [open an issue](https://github.com/mehdi124/tcplens/issues) with the full error and `uname -r` |

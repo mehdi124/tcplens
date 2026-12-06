@@ -11,6 +11,27 @@ it exports, example PromQL queries and known limits.
 | [Connection churn](./connections.md) | `tcplens_tcp_connections_opened_total`, `tcplens_tcp_connections_closed_total` | `sock:inet_sock_set_state` (`tcp_set_state`) |
 | [TCP resets](./resets.md) | `tcplens_tcp_resets_total` | `tcp:tcp_send_reset`, `tcp:tcp_receive_reset` (`tcp_send_active_reset`, `tcp_reset`) |
 
+How flows are labeled:
+
+| Page | What it covers |
+| --- | --- |
+| [Kubernetes labels](./kubernetes-labels.md) | Pod, workload, Service and node labels instead of IP addresses |
+| [Cardinality limits](./cardinality.md) | The per-source peer limit, the `other` peer and the idle timeout |
+
+## Labels
+
+Every flow metric describes the two ends of a connection plus a service port and a role. Which
+labels describe the ends depends on the mode:
+
+| Mode | Local side | Remote side |
+| --- | --- | --- |
+| Standalone (default outside Kubernetes) | `local_addr` | `remote_addr` |
+| Kubernetes (default in a pod) | `local_namespace`, `local_pod`, `local_workload` | `remote_namespace`, `remote_workload`, `remote_kind` |
+
+The examples on the feature pages use standalone labels; in Kubernetes mode replace them with the
+labels above. Each local side is labeled with at most `--max-peers` peers, the rest are counted
+under `other` (see [cardinality limits](./cardinality.md)).
+
 ## Hooks and fallbacks
 
 Every program first attaches to a kernel tracepoint as a BTF-enabled raw tracepoint (`tp_btf`):

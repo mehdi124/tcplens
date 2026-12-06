@@ -15,7 +15,7 @@ tcplens_tcp_rtt_seconds_count{local_addr="10.0.0.1",remote_addr="10.0.0.2",port=
 
 | Label | Meaning |
 | --- | --- |
-| `local_addr`, `remote_addr` | The two ends of the connection |
+| `local_addr`, `remote_addr` | The two ends of the connection (in Kubernetes mode: [pod and workload labels](./kubernetes-labels.md)) |
 | `port` | The service port (see [how roles are decided](./retransmits.md#how-roles-are-decided)) |
 | `role` | `client`, `server` or `unknown` |
 

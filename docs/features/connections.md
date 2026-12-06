@@ -14,7 +14,7 @@ tcplens_tcp_connections_closed_total{local_addr="10.0.0.1",remote_addr="10.0.0.7
 
 | Label | Meaning |
 | --- | --- |
-| `local_addr`, `remote_addr` | The two ends of the connection |
+| `local_addr`, `remote_addr` | The two ends of the connection (in Kubernetes mode: [pod and workload labels](./kubernetes-labels.md)) |
 | `port` | The service port (see [how roles are decided](./retransmits.md#how-roles-are-decided)) |
 | `role` | `client` or `server` from this host's point of view, `unknown` if the ports do not tell |
 

@@ -12,8 +12,9 @@
 </div>
 
 > [!NOTE]
-> tcplens is in early development. All the metrics below work today in standalone mode (one Linux
-> host); Kubernetes labels and the Helm chart are next. Star or watch the repo to follow progress.
+> tcplens is in early development. All the metrics below work today, labeled by pod and workload
+> on Kubernetes or by IP address on a single Linux host; the Helm chart and Grafana dashboard are
+> next. Star or watch the repo to follow progress.
 
 ## Why tcplens?
 
@@ -38,6 +39,17 @@ tcplens answers it from the kernel, continuously, for every pod:
 | [`tcplens_tcp_connect_duration_seconds`](docs/features/connect-latency.md) | Is connection setup slow, refused or timing out? |
 | [`tcplens_tcp_resets_total`](docs/features/resets.md) | Who is resetting connections? |
 | [`tcplens_tcp_connections_opened_total` / `_closed_total`](docs/features/connections.md) | Is a client opening a new connection for every request? |
+
+Every series names both ends by pod and workload, so queries read like your architecture:
+
+```
+tcplens_tcp_retransmits_total{local_namespace="shop",local_pod="checkout-7d9f8b6c5-x2x4z",local_workload="checkout",remote_namespace="shop",remote_workload="payments",remote_kind="service",port="8080",role="client",state="ESTABLISHED"} 42
+```
+
+Peers are labeled by workload, Service, node or external address, and each pod gets at most 50
+peers before the rest are counted as `other`, so a port scan cannot blow up your Prometheus. See
+[Kubernetes labels](docs/features/kubernetes-labels.md) and
+[cardinality limits](docs/features/cardinality.md).
 
 ## Quick start
 
@@ -82,7 +94,7 @@ Kubernetes metadata.
 
 - [x] TCP retransmit counters on a single host
 - [x] RTT, connect latency, resets and connection churn (IPv4 and IPv6)
-- [ ] Pod and workload labels with bounded cardinality
+- [x] Pod and workload labels with bounded cardinality
 - [ ] Helm chart and Grafana dashboard
 - [ ] End-to-end tests with injected packet loss and delay
 - [ ] v0.1.0 release

@@ -14,10 +14,13 @@ tcplens_tcp_retransmits_total{local_addr="10.0.0.1",remote_addr="10.0.0.2",port=
 | Label | Meaning |
 | --- | --- |
 | `local_addr` | Address of the socket on this host |
-| `remote_addr` | Address of the peer |
+| `remote_addr` | Address of the peer, or `other` beyond the [peer limit](./cardinality.md) |
 | `port` | The **service** port: the remote port when this host is the client, the local port when it is the server |
 | `role` | `client`, `server` or `unknown` (see [how roles are decided](#how-roles-are-decided)) |
 | `state` | TCP state of the socket when it retransmitted, e.g. `ESTABLISHED`, `SYN_SENT`, `FIN_WAIT1` |
+
+In Kubernetes mode `local_addr` and `remote_addr` are replaced by
+[pod and workload labels](./kubernetes-labels.md).
 
 The client's ephemeral source port is deliberately **not** a label. Every new connection gets a
 new one, so keeping it would create a new time series per connection. Flows that differ only in
@@ -52,7 +55,7 @@ sum by (remote_addr, port) (rate(tcplens_tcp_retransmits_total{state="SYN_SENT"}
 | --- | --- |
 | Kernel hook | `tcp:tcp_retransmit_skb` tracepoint, attached as a BTF-enabled raw tracepoint (`tp_btf`). Fallback: `fentry/tcp_retransmit_skb` |
 | Program | [`bpf/retransmit.bpf.c`](../../bpf/retransmit.bpf.c) |
-| Map | `retransmits`: per-CPU LRU hash, key = flow (addresses, ports, family, state), value = counter |
+| Map | `retransmits`: per-CPU LRU hash, key = flow (addresses, ports, family, state, cgroup id), value = counter |
 
 1. The kernel calls the program each time it retransmits a segment. The program reads the
    addresses, ports and state from the socket using CO-RE, so the same binary works on every
@@ -87,9 +90,9 @@ If the file cannot be read, the Linux default range `32768-60999` is used.
 - **Retransmits, not lost packets.** One lost packet can cause several retransmits, and a
   spurious retransmit can happen without any loss. Use the rate as a signal, not an exact loss
   count.
-- **Cardinality.** One series per (local address, peer, service port, role, state). On hosts
-  talking to many thousands of peers this can be large. Per-pod and per-workload aggregation
-  with bounded cardinality is on the roadmap.
+- **Cardinality.** One series per (local address, peer, service port, role, state), with at most
+  `--max-peers` peers per local address and idle series dropped after `--idle-timeout`. See
+  [cardinality limits](./cardinality.md).
 - IPv4 and IPv6 are supported. IPv4-mapped IPv6 addresses are reported as IPv4.
 - With the fentry fallback, retransmits that the kernel fails to send are counted too.
 
