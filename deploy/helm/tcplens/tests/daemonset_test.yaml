@@ -1,0 +1,110 @@
+suite: daemonset
+templates:
+  - templates/daemonset.yaml
+release:
+  name: tcplens
+  namespace: monitoring
+tests:
+  - it: runs the agent in Kubernetes mode with the host cgroup file system
+    asserts:
+      - isKind:
+          of: DaemonSet
+      - equal:
+          path: metadata.namespace
+          value: monitoring
+      - equal:
+          path: spec.template.spec.containers[0].image
+          value: ghcr.io/mehdi124/tcplens:v0.1.0
+      - contains:
+          path: spec.template.spec.containers[0].args
+          content: --kubernetes=true
+      - contains:
+          path: spec.template.spec.containers[0].args
+          content: --cgroup-root=/host/sys/fs/cgroup
+      - equal:
+          path: spec.template.spec.volumes[0].hostPath.path
+          value: /sys/fs/cgroup
+      - equal:
+          path: spec.template.spec.containers[0].volumeMounts[0]
+          value:
+            name: cgroup
+            mountPath: /host/sys/fs/cgroup
+            readOnly: true
+
+  - it: grants only the capabilities eBPF needs
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].securityContext.privileged
+          value: false
+      - equal:
+          path: spec.template.spec.containers[0].securityContext.capabilities
+          value:
+            drop: ["ALL"]
+            add: ["BPF", "PERFMON", "SYS_RESOURCE"]
+      - equal:
+          path: spec.template.spec.containers[0].securityContext.readOnlyRootFilesystem
+          value: true
+
+  - it: passes agent settings as flags
+    set:
+      agent:
+        collectInterval: 10s
+        maxPeers: 100
+        idleTimeout: 1h
+        rttSampleRate: 0
+        attachMode: fentry
+        logLevel: debug
+        enablePprof: true
+        port: 9999
+        extraArgs: ["--max-flows=4096"]
+    asserts:
+      - contains: {path: spec.template.spec.containers[0].args, content: --collect-interval=10s}
+      - contains: {path: spec.template.spec.containers[0].args, content: --max-peers=100}
+      - contains: {path: spec.template.spec.containers[0].args, content: --idle-timeout=1h}
+      - contains: {path: spec.template.spec.containers[0].args, content: --rtt-sample-rate=0}
+      - contains: {path: spec.template.spec.containers[0].args, content: --attach-mode=fentry}
+      - contains: {path: spec.template.spec.containers[0].args, content: --log-level=debug}
+      - contains: {path: spec.template.spec.containers[0].args, content: --enable-pprof}
+      - contains: {path: spec.template.spec.containers[0].args, content: --listen-address=:9999}
+      - contains: {path: spec.template.spec.containers[0].args, content: --max-flows=4096}
+      - equal: {path: spec.template.spec.containers[0].ports[0].containerPort, value: 9999}
+      - equal: {path: "spec.template.metadata.annotations[\"prometheus.io/port\"]", value: "9999"}
+
+  - it: probes the health endpoints
+    asserts:
+      - equal: {path: spec.template.spec.containers[0].livenessProbe.httpGet.path, value: /healthz}
+      - equal: {path: spec.template.spec.containers[0].readinessProbe.httpGet.path, value: /readyz}
+
+  - it: runs on every node by default
+    asserts:
+      - contains:
+          path: spec.template.spec.tolerations
+          content: {operator: Exists}
+
+  - it: uses a custom image tag and pull secrets
+    set:
+      image: {repository: registry.example.com/tcplens, tag: dev, pullPolicy: Always}
+      imagePullSecrets: [{name: regcred}]
+    asserts:
+      - equal: {path: spec.template.spec.containers[0].image, value: registry.example.com/tcplens:dev}
+      - equal: {path: spec.template.spec.containers[0].imagePullPolicy, value: Always}
+      - equal: {path: spec.template.spec.imagePullSecrets[0].name, value: regcred}
+
+  - it: can drop the scrape annotations
+    set:
+      prometheusScrapeAnnotations: false
+    asserts:
+      - notExists:
+          path: "spec.template.metadata.annotations[\"prometheus.io/scrape\"]"
+
+  - it: rejects unknown values
+    set:
+      agent: {maxPeer: 10}
+    asserts:
+      - failedTemplate: {}
+
+  - it: rejects an invalid attach mode
+    set:
+      agent: {attachMode: kprobe}
+    asserts:
+      - failedTemplate: {}

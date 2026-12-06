@@ -1,0 +1,22 @@
+apiVersion: v2
+name: tcplens
+description: eBPF TCP latency and retransmit metrics for every Kubernetes pod, with no sidecars.
+type: application
+version: 0.1.0
+appVersion: "0.1.0"
+kubeVersion: ">=1.27.0-0"
+home: https://github.com/mehdi124/tcplens
+sources:
+  - https://github.com/mehdi124/tcplens
+keywords:
+  - ebpf
+  - tcp
+  - network
+  - observability
+  - prometheus
+  - latency
+maintainers:
+  - name: mehdi124
+    url: https://github.com/mehdi124
+annotations:
+  artifacthub.io/license: Apache-2.0

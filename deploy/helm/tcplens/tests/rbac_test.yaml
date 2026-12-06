@@ -1,0 +1,35 @@
+suite: rbac
+templates:
+  - templates/rbac.yaml
+  - templates/serviceaccount.yaml
+release:
+  name: tcplens
+  namespace: monitoring
+tests:
+  - it: grants read-only access to pods, services and nodes
+    template: templates/rbac.yaml
+    documentIndex: 0
+    asserts:
+      - isKind: {of: ClusterRole}
+      - equal:
+          path: rules
+          value:
+            - apiGroups: [""]
+              resources: ["pods", "services", "nodes"]
+              verbs: ["get", "list", "watch"]
+
+  - it: binds the role to the service account
+    template: templates/rbac.yaml
+    documentIndex: 1
+    asserts:
+      - isKind: {of: ClusterRoleBinding}
+      - equal:
+          path: subjects[0]
+          value: {kind: ServiceAccount, name: tcplens, namespace: monitoring}
+
+  - it: can use an existing service account
+    set:
+      serviceAccount: {create: false, name: existing}
+      rbac: {create: false}
+    asserts:
+      - hasDocuments: {count: 0}

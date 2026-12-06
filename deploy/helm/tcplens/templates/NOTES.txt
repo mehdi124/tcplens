@@ -1,0 +1,25 @@
+tcplens is running on every node as the DaemonSet {{ include "tcplens.fullname" . }}.
+
+Check the agents:
+
+  kubectl -n {{ .Release.Namespace }} rollout status daemonset/{{ include "tcplens.fullname" . }}
+  kubectl -n {{ .Release.Namespace }} logs -l app.kubernetes.io/instance={{ .Release.Name }} --tail=20
+
+Look at the metrics of one agent:
+
+  kubectl -n {{ .Release.Namespace }} port-forward daemonset/{{ include "tcplens.fullname" . }} {{ .Values.agent.port }}
+  curl -s localhost:{{ .Values.agent.port }}/metrics | grep ^tcplens_tcp_
+{{- if .Values.serviceMonitor.enabled }}
+
+A ServiceMonitor was created: the Prometheus Operator scrapes the agents.
+{{- else if .Values.prometheusScrapeAnnotations }}
+
+The pods have prometheus.io/scrape annotations. With the Prometheus Operator, set
+serviceMonitor.enabled=true instead.
+{{- end }}
+{{- if .Values.grafanaDashboard.enabled }}
+
+The Grafana dashboard ConfigMap was created for the Grafana sidecar.
+{{- end }}
+
+Docs: https://github.com/mehdi124/tcplens/tree/main/docs

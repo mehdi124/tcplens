@@ -1,0 +1,142 @@
+# Default values for tcplens. Every value is described in values.schema.json and in
+# docs/configuration.md.
+
+image:
+  # -- Image repository.
+  repository: ghcr.io/mehdi124/tcplens
+  # -- Image tag. Defaults to the chart appVersion.
+  tag: ""
+  # -- Image pull policy.
+  pullPolicy: IfNotPresent
+
+# -- Secrets for pulling the image from a private registry.
+imagePullSecrets: []
+
+# -- Override the chart name in resource names.
+nameOverride: ""
+# -- Override the full resource name.
+fullnameOverride: ""
+
+agent:
+  # -- How often kernel maps are read.
+  collectInterval: 5s
+  # -- Flows tracked per kernel map; the least recently used are evicted.
+  maxFlows: 65536
+  # -- Remote peers labeled per local pod; the rest are labeled "other". 0 means no limit.
+  maxPeers: 50
+  # -- Drop series and release peer slots after this long without traffic.
+  idleTimeout: 15m
+  # -- Sample the RTT of one received segment in N; 0 disables RTT.
+  rttSampleRate: 8
+  # -- Kernel hook type: auto, tp_btf or fentry.
+  attachMode: auto
+  # -- Log level: debug, info, warn or error.
+  logLevel: info
+  # -- Serve Go profiling endpoints under /debug/pprof/.
+  enablePprof: false
+  # -- Port of the metrics and health endpoints.
+  port: 9890
+  # -- Extra command line flags.
+  extraArgs: []
+  # -- Extra environment variables.
+  extraEnv: []
+
+serviceAccount:
+  # -- Create a service account.
+  create: true
+  # -- Name of the service account; generated from the full name when empty.
+  name: ""
+  # -- Annotations of the service account.
+  annotations: {}
+
+rbac:
+  # -- Create the ClusterRole and ClusterRoleBinding that let the agent read pods, Services and
+  # nodes.
+  create: true
+
+# -- Annotations of the DaemonSet pods.
+podAnnotations: {}
+# -- Labels of the DaemonSet pods.
+podLabels: {}
+
+# -- Add prometheus.io/scrape annotations to the pods, for Prometheus setups that discover
+# targets by annotation.
+prometheusScrapeAnnotations: true
+
+# -- Container security context. The agent needs CAP_BPF, CAP_PERFMON and CAP_SYS_RESOURCE.
+# Kernels before 5.8 have no CAP_BPF and are not supported.
+securityContext:
+  privileged: false
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  runAsUser: 0
+  runAsNonRoot: false
+  capabilities:
+    drop: ["ALL"]
+    add: ["BPF", "PERFMON", "SYS_RESOURCE"]
+  seccompProfile:
+    type: RuntimeDefault
+
+# -- Pod security context.
+podSecurityContext: {}
+
+resources:
+  requests:
+    cpu: 50m
+    memory: 64Mi
+  limits:
+    memory: 256Mi
+
+# -- Priority class of the agent pods. system-node-critical keeps them scheduled under
+# pressure.
+priorityClassName: ""
+
+# -- Node selector.
+nodeSelector:
+  kubernetes.io/os: linux
+
+# -- Tolerations. The default runs the agent on every node, including tainted ones.
+tolerations:
+  - operator: Exists
+
+# -- Affinity rules.
+affinity: {}
+
+updateStrategy:
+  type: RollingUpdate
+  rollingUpdate:
+    maxUnavailable: 1
+
+# -- Host path of the cgroup v2 file system, used to find the pod of each socket.
+hostCgroupPath: /sys/fs/cgroup
+
+service:
+  # -- Create a Service in front of the agents, needed by the ServiceMonitor.
+  enabled: true
+  # -- Service annotations.
+  annotations: {}
+
+serviceMonitor:
+  # -- Create a ServiceMonitor for the Prometheus Operator.
+  enabled: false
+  # -- Scrape interval. Use the agent's collectInterval or a multiple of it.
+  interval: 30s
+  # -- Scrape timeout.
+  scrapeTimeout: 10s
+  # -- Extra labels, for example the release label your Prometheus selects.
+  labels: {}
+  # -- Relabelings applied before scraping.
+  relabelings: []
+  # -- Relabelings applied to scraped samples.
+  metricRelabelings: []
+
+grafanaDashboard:
+  # -- Create a ConfigMap with the Grafana dashboard, picked up by the Grafana sidecar.
+  enabled: false
+  # -- Namespace of the ConfigMap; defaults to the release namespace.
+  namespace: ""
+  # -- Labels the Grafana sidecar selects.
+  labels:
+    grafana_dashboard: "1"
+  # -- Annotations, for example the folder the sidecar puts the dashboard in.
+  annotations: {}

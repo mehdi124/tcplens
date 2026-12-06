@@ -1,0 +1,23 @@
+{{- if .Values.service.enabled }}
+# Headless: Prometheus scrapes every agent pod, not a load-balanced address.
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "tcplens.fullname" . }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "tcplens.labels" . | nindent 4 }}
+  {{- with .Values.service.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  clusterIP: None
+  selector:
+    {{- include "tcplens.selectorLabels" . | nindent 4 }}
+  ports:
+    - name: metrics
+      port: {{ .Values.agent.port }}
+      targetPort: metrics
+      protocol: TCP
+{{- end }}

@@ -102,3 +102,27 @@ jobs:
           push: false
           cache-from: type=gha
           cache-to: type=gha,mode=max
+
+  helm:
+    name: Helm chart
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: azure/setup-helm@v4
+        with:
+          version: v3.19.0
+      - name: Lint
+        run: make helm-lint
+      - name: Unit tests
+        run: |
+          helm plugin install https://github.com/helm-unittest/helm-unittest --version v1.3.0
+          make helm-test
+      - name: Check rendered manifests are up to date
+        run: |
+          make manifests
+          git diff --exit-code deploy/manifests
+      - name: Validate against Kubernetes schemas
+        run: |
+          curl -sSL https://github.com/yannh/kubeconform/releases/download/v0.7.0/kubeconform-linux-amd64.tar.gz | tar xz kubeconform
+          helm template tcplens deploy/helm/tcplens --set serviceMonitor.enabled=true |
+            ./kubeconform -strict -summary -ignore-missing-schemas -kubernetes-version 1.27.0
