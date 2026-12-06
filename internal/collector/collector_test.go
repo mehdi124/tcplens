@@ -89,46 +89,46 @@ func (f *fakeSource) Calls() int {
 
 type fakeSink struct {
 	mu       sync.Mutex
-	totals   map[RetransmitLabels]uint64
+	totals   map[Labels]uint64
 	adds     int
 	observed []error
-	opened   map[FlowLabels]uint64
-	closed   map[FlowLabels]uint64
-	latency  map[ConnectLabels]hist.Hist
-	rtt      map[FlowLabels]hist.Hist
-	resets   map[ResetLabels]uint64
+	opened   map[Labels]uint64
+	closed   map[Labels]uint64
+	latency  map[Labels]hist.Hist
+	rtt      map[Labels]hist.Hist
+	resets   map[Labels]uint64
 }
 
 func newFakeSink() *fakeSink {
 	return &fakeSink{
-		totals:  map[RetransmitLabels]uint64{},
-		opened:  map[FlowLabels]uint64{},
-		closed:  map[FlowLabels]uint64{},
-		latency: map[ConnectLabels]hist.Hist{},
-		rtt:     map[FlowLabels]hist.Hist{},
-		resets:  map[ResetLabels]uint64{},
+		totals:  map[Labels]uint64{},
+		opened:  map[Labels]uint64{},
+		closed:  map[Labels]uint64{},
+		latency: map[Labels]hist.Hist{},
+		rtt:     map[Labels]hist.Hist{},
+		resets:  map[Labels]uint64{},
 	}
 }
 
-func (s *fakeSink) AddConnectionsOpened(l FlowLabels, d uint64) {
+func (s *fakeSink) AddConnectionsOpened(l Labels, d uint64) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.opened[l] += d
 }
 
-func (s *fakeSink) AddConnectionsClosed(l FlowLabels, d uint64) {
+func (s *fakeSink) AddConnectionsClosed(l Labels, d uint64) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.closed[l] += d
 }
 
-func (s *fakeSink) AddResets(l ResetLabels, d uint64) {
+func (s *fakeSink) AddResets(l Labels, d uint64) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.resets[l] += d
 }
 
-func (s *fakeSink) ObserveRTT(l FlowLabels, d hist.Hist) {
+func (s *fakeSink) ObserveRTT(l Labels, d hist.Hist) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	h := s.rtt[l]
@@ -136,7 +136,7 @@ func (s *fakeSink) ObserveRTT(l FlowLabels, d hist.Hist) {
 	s.rtt[l] = h
 }
 
-func (s *fakeSink) ObserveConnectLatency(l ConnectLabels, d hist.Hist) {
+func (s *fakeSink) ObserveConnectLatency(l Labels, d hist.Hist) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	h := s.latency[l]
@@ -144,7 +144,7 @@ func (s *fakeSink) ObserveConnectLatency(l ConnectLabels, d hist.Hist) {
 	s.latency[l] = h
 }
 
-func (s *fakeSink) AddRetransmits(l RetransmitLabels, d uint64) {
+func (s *fakeSink) AddRetransmits(l Labels, d uint64) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.totals[l] += d
@@ -167,9 +167,12 @@ func clientFlow(localPort uint16) flow.Key {
 	return flow.Key{Local: client, Remote: server, LocalPort: localPort, RemotePort: 443, Tag: uint8(flow.StateEstablished)}
 }
 
-func httpsLabels() RetransmitLabels {
-	return RetransmitLabels{LocalAddr: "10.0.0.1", RemoteAddr: "10.0.0.2", Port: 443, Role: flow.RoleClient, State: "ESTABLISHED"}
+// lbl builds standalone labels.
+func lbl(local, remote string, port uint16, role flow.Role, detail string) Labels {
+	return Labels{Local: Side{Addr: local}, Remote: Side{Addr: remote}, Port: port, Role: role, Detail: detail}
 }
+
+func httpsLabels() Labels { return lbl("10.0.0.1", "10.0.0.2", 443, flow.RoleClient, "ESTABLISHED") }
 
 func TestCollectDeltas(t *testing.T) {
 	a, b := clientFlow(40001), clientFlow(40002)
@@ -211,7 +214,7 @@ func TestCollectLabels(t *testing.T) {
 	if err := New(src, sink, Config{Logger: quietLog}).Collect(); err != nil {
 		t.Fatal(err)
 	}
-	want := RetransmitLabels{LocalAddr: "2001:db8::10", RemoteAddr: "2001:db8::20", Port: 5432, Role: flow.RoleServer, State: "FIN_WAIT1"}
+	want := lbl("2001:db8::10", "2001:db8::20", 5432, flow.RoleServer, "FIN_WAIT1")
 	if sink.totals[want] != 1 {
 		t.Errorf("totals = %+v, want 1 for %+v", sink.totals, want)
 	}
@@ -331,7 +334,7 @@ func TestCollectConnections(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	want := FlowLabels{LocalAddr: "10.0.0.1", RemoteAddr: "10.0.0.2", Port: 443, Role: flow.RoleClient}
+	want := lbl("10.0.0.1", "10.0.0.2", 443, flow.RoleClient, "")
 	if sink.opened[want] != 2 || sink.closed[want] != 1 || len(sink.opened) != 1 || len(sink.closed) != 1 {
 		t.Errorf("opened = %v, closed = %v", sink.opened, sink.closed)
 	}
@@ -361,8 +364,8 @@ func TestCollectConnectLatency(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	okLabels := ConnectLabels{LocalAddr: "10.0.0.1", RemoteAddr: "10.0.0.2", Port: 8080, Result: "ok"}
-	refusedLabels := ConnectLabels{LocalAddr: "10.0.0.1", RemoteAddr: "10.0.0.2", Port: 8080, Result: "refused"}
+	okLabels := lbl("10.0.0.1", "10.0.0.2", 8080, flow.RoleClient, "ok")
+	refusedLabels := lbl("10.0.0.1", "10.0.0.2", 8080, flow.RoleClient, "refused")
 	if got := sink.latency[okLabels]; got.Count() != 3 || got.SumMicros != 4050 {
 		t.Errorf("ok latency = %+v, want 3 values summing to 4050us", got)
 	}
@@ -411,7 +414,7 @@ func TestCollectRTT(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	want := FlowLabels{LocalAddr: "10.0.0.1", RemoteAddr: "10.0.0.2", Port: 443, Role: flow.RoleClient}
+	want := lbl("10.0.0.1", "10.0.0.2", 443, flow.RoleClient, "")
 	if got := sink.rtt[want]; got.Count() != 3 || got.SumMicros != 62_000 {
 		t.Errorf("rtt = %+v, want 3 values summing to 62000us", got)
 	}
@@ -431,10 +434,39 @@ func TestCollectResets(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	base := ResetLabels{LocalAddr: "10.0.0.1", RemoteAddr: "10.0.0.2", Port: 443, Role: flow.RoleClient}
-	sentL, recvL := base, base
-	sentL.Direction, recvL.Direction = "sent", "received"
+	sentL := lbl("10.0.0.1", "10.0.0.2", 443, flow.RoleClient, "sent")
+	recvL := lbl("10.0.0.1", "10.0.0.2", 443, flow.RoleClient, "received")
 	if sink.resets[sentL] != 3 || sink.resets[recvL] != 1 {
 		t.Errorf("resets = %v", sink.resets)
+	}
+}
+
+// podResolver names flows by fake pod identities, to check that the collector uses the resolver
+// and aggregates flows that resolve to the same labels.
+type podResolver struct{}
+
+func (podResolver) Local(k flow.Key) Side {
+	return Side{Namespace: "shop", Pod: "web-" + k.Local.String(), Workload: "web"}
+}
+
+func (podResolver) Remote(k flow.Key) Side {
+	return Side{Namespace: "shop", Workload: "db", Kind: "statefulset"}
+}
+
+func TestCollectUsesResolver(t *testing.T) {
+	a := flow.Key{Local: client, Remote: server, LocalPort: 40001, RemotePort: 5432, Tag: uint8(flow.StateEstablished)}
+	b := flow.Key{Local: client, Remote: netip.MustParseAddr("10.0.0.3"), LocalPort: 40002, RemotePort: 5432, Tag: uint8(flow.StateEstablished)}
+	src := &fakeSource{results: [][]flow.Count{{{Key: a, Value: 2}, {Key: b, Value: 3}}}}
+	sink := newFakeSink()
+	if err := New(src, sink, Config{Logger: quietLog, Resolver: podResolver{}}).Collect(); err != nil {
+		t.Fatal(err)
+	}
+	want := Labels{
+		Local:  Side{Namespace: "shop", Pod: "web-10.0.0.1", Workload: "web"},
+		Remote: Side{Namespace: "shop", Workload: "db", Kind: "statefulset"},
+		Port:   5432, Role: flow.RoleClient, Detail: "ESTABLISHED",
+	}
+	if len(sink.totals) != 1 || sink.totals[want] != 5 {
+		t.Errorf("totals = %v, want 5 for %+v", sink.totals, want)
 	}
 }

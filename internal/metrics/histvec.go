@@ -6,52 +6,79 @@ import (
 
 	"github.com/prometheus/client_golang/prometheus"
 
+	"github.com/mehdi124/tcplens/internal/collector"
 	"github.com/mehdi124/tcplens/internal/hist"
 )
 
-// histVec is a histogram metric fed with bucket counts aggregated in the kernel, instead of with
-// single observations like prometheus.HistogramVec. It keeps the cumulative histogram of every
-// label set and exposes them as constant histograms.
-type histVec struct {
-	desc *prometheus.Desc
+// series is the cumulative value of one label set.
+type series[V any] struct {
+	labels []string
+	value  V
+}
+
+// flowVec keeps the cumulative value of every label set of one flow metric and exposes them as
+// constant metrics. Values are aggregated in the kernel, so they arrive as deltas instead of as
+// single observations, which prometheus.CounterVec and HistogramVec cannot take for histograms.
+type flowVec[V any] struct {
+	desc   *prometheus.Desc
+	labels flowLabels
+	merge  func(*V, V)
+	metric func(*prometheus.Desc, V, []string) prometheus.Metric
 
 	mu     sync.Mutex
-	series map[string]*histSeries
+	series map[string]*series[V]
 }
 
-type histSeries struct {
-	labels []string
-	h      hist.Hist
-}
-
-func newHistVec(name, help string, labels []string) *histVec {
-	return &histVec{
-		desc:   prometheus.NewDesc(name, help, labels, nil),
-		series: map[string]*histSeries{},
+func newFlowVec[V any](name, help string, labels flowLabels, merge func(*V, V),
+	metric func(*prometheus.Desc, V, []string) prometheus.Metric,
+) *flowVec[V] {
+	return &flowVec[V]{
+		desc:   prometheus.NewDesc(name, help, labels.names(), nil),
+		labels: labels,
+		merge:  merge,
+		metric: metric,
+		series: map[string]*series[V]{},
 	}
 }
 
-// add merges delta into the histogram of the given label values.
-func (v *histVec) add(delta hist.Hist, labelValues ...string) {
-	key := strings.Join(labelValues, "\xff")
+// add merges delta into the series of the given labels.
+func (v *flowVec[V]) add(l collector.Labels, delta V) {
+	values := v.labels.values(l)
+	key := strings.Join(values, "\xff")
 	v.mu.Lock()
 	defer v.mu.Unlock()
 	s, ok := v.series[key]
 	if !ok {
-		s = &histSeries{labels: labelValues}
+		s = &series[V]{labels: values}
 		v.series[key] = s
 	}
-	s.h.Add(delta)
+	v.merge(&s.value, delta)
 }
 
 // Describe implements prometheus.Collector.
-func (v *histVec) Describe(ch chan<- *prometheus.Desc) { ch <- v.desc }
+func (v *flowVec[V]) Describe(ch chan<- *prometheus.Desc) { ch <- v.desc }
 
 // Collect implements prometheus.Collector.
-func (v *histVec) Collect(ch chan<- prometheus.Metric) {
+func (v *flowVec[V]) Collect(ch chan<- prometheus.Metric) {
 	v.mu.Lock()
 	defer v.mu.Unlock()
 	for _, s := range v.series {
-		ch <- prometheus.MustNewConstHistogram(v.desc, s.h.Count(), s.h.Sum(), s.h.Buckets(), s.labels...)
+		ch <- v.metric(v.desc, s.value, s.labels)
 	}
+}
+
+func newCounterVec(name, help string, labels flowLabels) *flowVec[uint64] {
+	return newFlowVec(name, help, labels,
+		func(sum *uint64, d uint64) { *sum += d },
+		func(desc *prometheus.Desc, v uint64, labels []string) prometheus.Metric {
+			return prometheus.MustNewConstMetric(desc, prometheus.CounterValue, float64(v), labels...)
+		})
+}
+
+func newHistVec(name, help string, labels flowLabels) *flowVec[hist.Hist] {
+	return newFlowVec(name, help, labels,
+		func(sum *hist.Hist, d hist.Hist) { sum.Add(d) },
+		func(desc *prometheus.Desc, h hist.Hist, labels []string) prometheus.Metric {
+			return prometheus.MustNewConstHistogram(desc, h.Count(), h.Sum(), h.Buckets(), labels...)
+		})
 }

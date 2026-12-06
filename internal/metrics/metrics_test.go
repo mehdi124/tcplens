@@ -18,12 +18,19 @@ import (
 )
 
 func newTestMetrics() *Metrics {
-	return New(version.Info{Version: "v0.1.0", Commit: "abc", GoVersion: "go1.26", Platform: "linux/amd64"}, "6.8.0")
+	return New(version.Info{Version: "v0.1.0", Commit: "abc", GoVersion: "go1.26", Platform: "linux/amd64"}, "6.8.0", Standalone)
+}
+
+func lbl(local, remote string, port uint16, role flow.Role, detail string) collector.Labels {
+	return collector.Labels{
+		Local: collector.Side{Addr: local}, Remote: collector.Side{Addr: remote},
+		Port: port, Role: role, Detail: detail,
+	}
 }
 
 func TestAddRetransmits(t *testing.T) {
 	m := newTestMetrics()
-	l := collector.RetransmitLabels{LocalAddr: "10.0.0.1", RemoteAddr: "10.0.0.2", Port: 443, Role: flow.RoleClient, State: "ESTABLISHED"}
+	l := lbl("10.0.0.1", "10.0.0.2", 443, flow.RoleClient, "ESTABLISHED")
 	m.AddRetransmits(l, 3)
 	m.AddRetransmits(l, 2)
 
@@ -67,7 +74,7 @@ tcplens_agent_bpf_program_info{attach_type="tp_btf",hook="tcp:tcp_retransmit_skb
 
 func TestHandlerServesAllMetrics(t *testing.T) {
 	m := newTestMetrics()
-	m.AddRetransmits(collector.RetransmitLabels{LocalAddr: "a", RemoteAddr: "b", Port: 80, Role: flow.RoleServer, State: "ESTABLISHED"}, 1)
+	m.AddRetransmits(lbl("a", "b", 80, flow.RoleServer, "ESTABLISHED"), 1)
 
 	srv := httptest.NewServer(m.Handler())
 	defer srv.Close()
@@ -99,7 +106,7 @@ func TestHandlerServesAllMetrics(t *testing.T) {
 
 func TestConnections(t *testing.T) {
 	m := newTestMetrics()
-	l := collector.FlowLabels{LocalAddr: "10.0.0.2", RemoteAddr: "10.0.0.9", Port: 5432, Role: flow.RoleServer}
+	l := lbl("10.0.0.2", "10.0.0.9", 5432, flow.RoleServer, "")
 	m.AddConnectionsOpened(l, 4)
 	m.AddConnectionsClosed(l, 3)
 
@@ -119,7 +126,7 @@ tcplens_tcp_connections_opened_total{local_addr="10.0.0.2",port="5432",remote_ad
 
 func TestConnectLatency(t *testing.T) {
 	m := newTestMetrics()
-	l := collector.ConnectLabels{LocalAddr: "10.0.0.1", RemoteAddr: "10.0.0.2", Port: 443, Result: "ok"}
+	l := lbl("10.0.0.1", "10.0.0.2", 443, flow.RoleClient, "ok")
 	var a, b hist.Hist
 	a.Record(3)        // le 4µs
 	b.Record(1500)     // le 2.048ms
@@ -156,7 +163,7 @@ func TestRTT(t *testing.T) {
 	m := newTestMetrics()
 	var h hist.Hist
 	h.Record(20_000) // 20ms: le 32.768ms
-	m.ObserveRTT(collector.FlowLabels{LocalAddr: "a", RemoteAddr: "b", Port: 443, Role: flow.RoleClient}, h)
+	m.ObserveRTT(lbl("a", "b", 443, flow.RoleClient, ""), h)
 
 	body := scrape(t, m)
 	for _, want := range []string{
@@ -172,7 +179,7 @@ func TestRTT(t *testing.T) {
 
 func TestResets(t *testing.T) {
 	m := newTestMetrics()
-	m.AddResets(collector.ResetLabels{LocalAddr: "a", RemoteAddr: "b", Port: 443, Role: flow.RoleClient, Direction: "received"}, 2)
+	m.AddResets(lbl("a", "b", 443, flow.RoleClient, "received"), 2)
 	want := `
 # HELP tcplens_tcp_resets_total TCP resets sent or received, by local and remote address, service port, local role and direction.
 # TYPE tcplens_tcp_resets_total counter
@@ -180,5 +187,32 @@ tcplens_tcp_resets_total{direction="received",local_addr="a",port="443",remote_a
 `
 	if err := testutil.CollectAndCompare(m.resets, strings.NewReader(want)); err != nil {
 		t.Error(err)
+	}
+}
+
+func TestKubernetesSchema(t *testing.T) {
+	m := New(version.Info{}, "", Kubernetes)
+	l := collector.Labels{
+		Local:  collector.Side{Namespace: "shop", Pod: "web-1", Workload: "web", Addr: "ignored"},
+		Remote: collector.Side{Namespace: "shop", Workload: "db", Kind: "statefulset"},
+		Port:   5432, Role: flow.RoleClient, Detail: "ESTABLISHED",
+	}
+	m.AddRetransmits(l, 2)
+	m.ObserveConnectLatency(collector.Labels{Local: l.Local, Remote: l.Remote, Port: 5432, Role: flow.RoleClient, Detail: "ok"}, hist.Hist{})
+
+	want := `
+# HELP tcplens_tcp_retransmits_total TCP segments retransmitted, by local pod and remote workload, service port, local role and TCP state.
+# TYPE tcplens_tcp_retransmits_total counter
+tcplens_tcp_retransmits_total{local_namespace="shop",local_pod="web-1",local_workload="web",port="5432",remote_kind="statefulset",remote_namespace="shop",remote_workload="db",role="client",state="ESTABLISHED"} 2
+`
+	if err := testutil.CollectAndCompare(m.retransmits, strings.NewReader(want)); err != nil {
+		t.Error(err)
+	}
+	body := scrape(t, m)
+	if !strings.Contains(body, `tcplens_tcp_connect_duration_seconds_count{local_namespace="shop",local_pod="web-1",local_workload="web",port="5432",remote_kind="statefulset",remote_namespace="shop",remote_workload="db",result="ok"} 0`) {
+		t.Errorf("connect duration missing kubernetes labels:\n%s", body)
+	}
+	if problems, err := testutil.GatherAndLint(m.Registry()); err != nil || len(problems) > 0 {
+		t.Errorf("lint: %v %v", problems, err)
 	}
 }

@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/mehdi124/tcplens/internal/bpf"
+	"github.com/mehdi124/tcplens/internal/cgroup"
 	"github.com/mehdi124/tcplens/internal/collector"
 	"github.com/mehdi124/tcplens/internal/flow"
 )
@@ -30,6 +31,13 @@ const (
 	MaxRTTSampleRate   = 1 << 20
 )
 
+// Kubernetes modes.
+const (
+	KubernetesAuto = "auto"
+	KubernetesOn   = "true"
+	KubernetesOff  = "false"
+)
+
 // Config is the agent configuration.
 type Config struct {
 	ListenAddress      string
@@ -41,6 +49,9 @@ type Config struct {
 	LogLevel           slog.Level
 	EnablePprof        bool
 	EphemeralRangePath string
+	Kubernetes         string
+	Kubeconfig         string
+	CgroupRoot         string
 	ShowVersion        bool
 }
 
@@ -66,6 +77,11 @@ func Parse(args []string, getenv func(string) string, output io.Writer) (Config,
 	fs.BoolVar(&cfg.EnablePprof, "enable-pprof", false, "serve Go profiling endpoints under /debug/pprof/")
 	fs.StringVar(&cfg.EphemeralRangePath, "ephemeral-range-path", flow.EphemeralRangePath,
 		"file with the local ephemeral port range, used to tell clients from servers")
+	fs.StringVar(&cfg.Kubernetes, "kubernetes", KubernetesAuto,
+		"label flows by pod and workload: auto (when running in a pod or with --kubeconfig), true or false")
+	fs.StringVar(&cfg.Kubeconfig, "kubeconfig", "", "kubeconfig file; empty uses the in-cluster service account")
+	fs.StringVar(&cfg.CgroupRoot, "cgroup-root", cgroup.DefaultRoot,
+		"mount point of the host cgroup v2 file system, used to find the pod of each socket")
 	fs.BoolVar(&cfg.ShowVersion, "version", false, "print version information and exit")
 	fs.Usage = func() {
 		_, _ = fmt.Fprintf(output, "Usage: tcplens-agent [flags]\n\n"+
@@ -150,10 +166,31 @@ func (c Config) Validate() error {
 	if c.RTTSampleRate > MaxRTTSampleRate {
 		errs = append(errs, fmt.Errorf("rtt sample rate %d must be at most %d", c.RTTSampleRate, MaxRTTSampleRate))
 	}
+	switch c.Kubernetes {
+	case KubernetesAuto, KubernetesOn, KubernetesOff:
+	default:
+		errs = append(errs, fmt.Errorf("invalid kubernetes mode %q: want auto, true or false", c.Kubernetes))
+	}
+	if c.CgroupRoot == "" {
+		errs = append(errs, errors.New("cgroup root must not be empty"))
+	}
 	if c.EphemeralRangePath == "" {
 		errs = append(errs, errors.New("ephemeral range path must not be empty"))
 	}
 	return errors.Join(errs...)
+}
+
+// KubernetesEnabled reports whether flows are labeled by pod: always with --kubernetes=true,
+// never with false, and with auto when the agent runs in a pod or a kubeconfig is given.
+func (c Config) KubernetesEnabled(inCluster bool) bool {
+	switch c.Kubernetes {
+	case KubernetesOn:
+		return true
+	case KubernetesOff:
+		return false
+	default:
+		return inCluster || c.Kubeconfig != ""
+	}
 }
 
 // FromOS parses os.Args and the process environment.

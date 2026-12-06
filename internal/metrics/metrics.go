@@ -4,7 +4,6 @@ package metrics
 
 import (
 	"net/http"
-	"strconv"
 	"time"
 
 	"github.com/prometheus/client_golang/prometheus"
@@ -16,9 +15,7 @@ import (
 	"github.com/mehdi124/tcplens/internal/version"
 )
 
-const namespace = "tcplens"
-
-var flowLabelNames = []string{"local_addr", "remote_addr", "port", "role"}
+const prefix = "tcplens"
 
 // Program describes one attached eBPF program.
 type Program struct {
@@ -30,71 +27,59 @@ type Program struct {
 // Metrics owns the Prometheus registry and all tcplens metrics.
 type Metrics struct {
 	registry        *prometheus.Registry
-	retransmits     *prometheus.CounterVec
-	opened          *prometheus.CounterVec
-	closed          *prometheus.CounterVec
-	connectDuration *histVec
-	rtt             *histVec
-	resets          *prometheus.CounterVec
+	retransmits     *flowVec[uint64]
+	opened          *flowVec[uint64]
+	closed          *flowVec[uint64]
+	connectDuration *flowVec[hist.Hist]
+	rtt             *flowVec[hist.Hist]
+	resets          *flowVec[uint64]
 	collectErrors   prometheus.Counter
 	collectDuration prometheus.Histogram
 	programInfo     *prometheus.GaugeVec
 }
 
-// New creates the registry, registers all metrics and records build information.
-func New(info version.Info, kernel string) *Metrics {
+// New creates the registry, registers all metrics and records build information. The schema
+// selects the labels of flow metrics.
+func New(info version.Info, kernel string, schema Schema) *Metrics {
+	side := "local and remote address"
+	if schema.name == Kubernetes.name {
+		side = "local pod and remote workload"
+	}
+	flow := flowLabels{schema: schema, role: true}
+	name := func(n string) string { return prometheus.BuildFQName(prefix, "tcp", n) }
 	m := &Metrics{
 		registry: prometheus.NewRegistry(),
-		retransmits: prometheus.NewCounterVec(prometheus.CounterOpts{
-			Namespace: namespace,
-			Subsystem: "tcp",
-			Name:      "retransmits_total",
-			Help:      "TCP segments retransmitted, by local and remote address, service port, local role and TCP state.",
-		}, []string{"local_addr", "remote_addr", "port", "role", "state"}),
-		opened: prometheus.NewCounterVec(prometheus.CounterOpts{
-			Namespace: namespace,
-			Subsystem: "tcp",
-			Name:      "connections_opened_total",
-			Help:      "TCP connections that completed the handshake, by local and remote address, service port and local role.",
-		}, flowLabelNames),
-		closed: prometheus.NewCounterVec(prometheus.CounterOpts{
-			Namespace: namespace,
-			Subsystem: "tcp",
-			Name:      "connections_closed_total",
-			Help:      "Established TCP connections that ended, by local and remote address, service port and local role.",
-		}, flowLabelNames),
-		connectDuration: newHistVec(
-			prometheus.BuildFQName(namespace, "tcp", "connect_duration_seconds"),
-			"Time from connect() to the end of the TCP handshake, by local and remote address, remote port and result.",
-			[]string{"local_addr", "remote_addr", "port", "result"},
-		),
-		resets: prometheus.NewCounterVec(prometheus.CounterOpts{
-			Namespace: namespace,
-			Subsystem: "tcp",
-			Name:      "resets_total",
-			Help:      "TCP resets sent or received, by local and remote address, service port, local role and direction.",
-		}, []string{"local_addr", "remote_addr", "port", "role", "direction"}),
-		rtt: newHistVec(
-			prometheus.BuildFQName(namespace, "tcp", "rtt_seconds"),
+		retransmits: newCounterVec(name("retransmits_total"),
+			"TCP segments retransmitted, by "+side+", service port, local role and TCP state.",
+			flowLabels{schema: schema, role: true, detail: "state"}),
+		opened: newCounterVec(name("connections_opened_total"),
+			"TCP connections that completed the handshake, by "+side+", service port and local role.", flow),
+		closed: newCounterVec(name("connections_closed_total"),
+			"Established TCP connections that ended, by "+side+", service port and local role.", flow),
+		connectDuration: newHistVec(name("connect_duration_seconds"),
+			"Time from connect() to the end of the TCP handshake, by "+side+", remote port and result.",
+			flowLabels{schema: schema, detail: "result"}),
+		resets: newCounterVec(name("resets_total"),
+			"TCP resets sent or received, by "+side+", service port, local role and direction.",
+			flowLabels{schema: schema, role: true, detail: "direction"}),
+		rtt: newHistVec(name("rtt_seconds"),
 			"Smoothed round-trip time of established TCP connections, sampled on received segments, "+
-				"by local and remote address, service port and local role.",
-			flowLabelNames,
-		),
+				"by "+side+", service port and local role.", flow),
 		collectErrors: prometheus.NewCounter(prometheus.CounterOpts{
-			Namespace: namespace,
+			Namespace: prefix,
 			Subsystem: "agent",
 			Name:      "collect_errors_total",
 			Help:      "Failed reads of kernel maps.",
 		}),
 		collectDuration: prometheus.NewHistogram(prometheus.HistogramOpts{
-			Namespace: namespace,
+			Namespace: prefix,
 			Subsystem: "agent",
 			Name:      "collect_duration_seconds",
 			Help:      "Time spent reading kernel maps per collection.",
 			Buckets:   prometheus.ExponentialBuckets(0.0005, 2, 12), // 0.5ms .. ~1s
 		}),
 		programInfo: prometheus.NewGaugeVec(prometheus.GaugeOpts{
-			Namespace: namespace,
+			Namespace: prefix,
 			Subsystem: "agent",
 			Name:      "bpf_program_info",
 			Help:      "Attached eBPF programs (value is always 1).",
@@ -102,7 +87,7 @@ func New(info version.Info, kernel string) *Metrics {
 	}
 
 	buildInfo := prometheus.NewGaugeVec(prometheus.GaugeOpts{
-		Namespace: namespace,
+		Namespace: prefix,
 		Subsystem: "agent",
 		Name:      "build_info",
 		Help:      "Build and runtime information about the agent (value is always 1).",
@@ -134,40 +119,24 @@ func (m *Metrics) SetPrograms(programs []Program) {
 }
 
 // AddRetransmits implements collector.Sink.
-func (m *Metrics) AddRetransmits(l collector.RetransmitLabels, delta uint64) {
-	m.retransmits.WithLabelValues(l.LocalAddr, l.RemoteAddr, strconv.Itoa(int(l.Port)), string(l.Role), l.State).
-		Add(float64(delta))
-}
+func (m *Metrics) AddRetransmits(l collector.Labels, delta uint64) { m.retransmits.add(l, delta) }
 
 // AddConnectionsOpened implements collector.Sink.
-func (m *Metrics) AddConnectionsOpened(l collector.FlowLabels, delta uint64) {
-	m.opened.WithLabelValues(flowLabelValues(l)...).Add(float64(delta))
-}
+func (m *Metrics) AddConnectionsOpened(l collector.Labels, delta uint64) { m.opened.add(l, delta) }
 
 // AddConnectionsClosed implements collector.Sink.
-func (m *Metrics) AddConnectionsClosed(l collector.FlowLabels, delta uint64) {
-	m.closed.WithLabelValues(flowLabelValues(l)...).Add(float64(delta))
-}
+func (m *Metrics) AddConnectionsClosed(l collector.Labels, delta uint64) { m.closed.add(l, delta) }
 
 // ObserveConnectLatency implements collector.Sink.
-func (m *Metrics) ObserveConnectLatency(l collector.ConnectLabels, delta hist.Hist) {
-	m.connectDuration.add(delta, l.LocalAddr, l.RemoteAddr, strconv.Itoa(int(l.Port)), l.Result)
+func (m *Metrics) ObserveConnectLatency(l collector.Labels, delta hist.Hist) {
+	m.connectDuration.add(l, delta)
 }
 
 // AddResets implements collector.Sink.
-func (m *Metrics) AddResets(l collector.ResetLabels, delta uint64) {
-	m.resets.WithLabelValues(l.LocalAddr, l.RemoteAddr, strconv.Itoa(int(l.Port)), string(l.Role), l.Direction).
-		Add(float64(delta))
-}
+func (m *Metrics) AddResets(l collector.Labels, delta uint64) { m.resets.add(l, delta) }
 
 // ObserveRTT implements collector.Sink.
-func (m *Metrics) ObserveRTT(l collector.FlowLabels, delta hist.Hist) {
-	m.rtt.add(delta, flowLabelValues(l)...)
-}
-
-func flowLabelValues(l collector.FlowLabels) []string {
-	return []string{l.LocalAddr, l.RemoteAddr, strconv.Itoa(int(l.Port)), string(l.Role)}
-}
+func (m *Metrics) ObserveRTT(l collector.Labels, delta hist.Hist) { m.rtt.add(l, delta) }
 
 // ObserveCollect implements collector.Sink.
 func (m *Metrics) ObserveCollect(d time.Duration, err error) {

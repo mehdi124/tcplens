@@ -14,9 +14,11 @@ import (
 	"syscall"
 
 	"github.com/mehdi124/tcplens/internal/bpf"
+	"github.com/mehdi124/tcplens/internal/cgroup"
 	"github.com/mehdi124/tcplens/internal/collector"
 	"github.com/mehdi124/tcplens/internal/config"
 	"github.com/mehdi124/tcplens/internal/flow"
+	"github.com/mehdi124/tcplens/internal/kube"
 	"github.com/mehdi124/tcplens/internal/metrics"
 	"github.com/mehdi124/tcplens/internal/server"
 	"github.com/mehdi124/tcplens/internal/version"
@@ -40,6 +42,9 @@ func loadBPF(opts bpf.Options) (programs, error) {
 	}
 	return p, nil
 }
+
+// newKubeClient creates the Kubernetes client. Tests replace it.
+var newKubeClient = kube.NewClient
 
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -91,7 +96,30 @@ func run(ctx context.Context, args []string, getenv func(string) string, stdout,
 		}
 	}()
 
-	m := metrics.New(info, kernel)
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+
+	schema, resolver := metrics.Standalone, collector.Resolver(collector.AddrResolver{})
+	var waitForKube func(context.Context) error
+	if cfg.KubernetesEnabled(kube.InCluster(getenv)) {
+		meta, err := startKube(ctx, cfg, info.Version)
+		if err != nil {
+			return err
+		}
+		defer meta.Shutdown() // after cancel: waits for the watches to stop
+		var cgroups kube.Cgroups
+		if cg, err := cgroup.New(cfg.CgroupRoot, cgroup.DefaultMinRescan); err != nil {
+			logger.Warn("pods on the host network cannot be identified: no cgroup v2 file system",
+				"cgroup_root", cfg.CgroupRoot, "error", err)
+		} else {
+			cgroups = cg
+			logger.Info("found cgroups", "cgroup_root", cfg.CgroupRoot, "cgroups", cg.Len())
+		}
+		schema, resolver, waitForKube = metrics.Kubernetes, kube.NewResolver(meta, cgroups), meta.WaitForSync
+	}
+	logger.Info("labeling flows", "mode", schema.Name())
+
+	m := metrics.New(info, kernel, schema)
 	attached := progs.Info()
 	exported := make([]metrics.Program, 0, len(attached))
 	for _, p := range attached {
@@ -104,7 +132,12 @@ func run(ctx context.Context, args []string, getenv func(string) string, stdout,
 			"feature", f.Feature, "error", f.Err)
 	}
 
-	coll := collector.New(progs, m, collector.Config{Interval: cfg.CollectInterval, Ports: ports, Logger: logger})
+	coll := collector.New(progs, m, collector.Config{
+		Interval: cfg.CollectInterval,
+		Ports:    ports,
+		Resolver: resolver,
+		Logger:   logger,
+	})
 	srv := server.New(server.Config{
 		Addr:        cfg.ListenAddress,
 		MetricsPath: cfg.MetricsPath,
@@ -113,10 +146,21 @@ func run(ctx context.Context, args []string, getenv func(string) string, stdout,
 		EnablePprof: cfg.EnablePprof,
 	})
 
-	ctx, cancel := context.WithCancel(ctx)
-	defer cancel()
 	var wg sync.WaitGroup
-	wg.Go(func() { coll.Run(ctx) })
+	wg.Go(func() {
+		// Kernel values are cumulative, so nothing is lost while waiting: the first collection
+		// after the sync reports everything since the programs were attached, with labels.
+		if waitForKube != nil {
+			if err := waitForKube(ctx); err != nil {
+				if ctx.Err() == nil {
+					logger.Error("Kubernetes metadata did not sync", "error", err)
+				}
+				return
+			}
+			logger.Info("Kubernetes metadata synced")
+		}
+		coll.Run(ctx)
+	})
 
 	logger.Info("serving metrics", "address", cfg.ListenAddress, "path", cfg.MetricsPath,
 		"ephemeral_ports", fmt.Sprintf("%d-%d", ports.Low, ports.High),
@@ -126,4 +170,18 @@ func run(ctx context.Context, args []string, getenv func(string) string, stdout,
 	wg.Wait()
 	logger.Info("shutting down")
 	return err
+}
+
+// startKube connects to the API server and starts watching pods, Services and nodes.
+func startKube(ctx context.Context, cfg config.Config, agentVersion string) (*kube.Cache, error) {
+	client, err := newKubeClient(cfg.Kubeconfig, "tcplens-agent/"+agentVersion)
+	if err != nil {
+		return nil, fmt.Errorf("connect to Kubernetes (use --kubernetes=false outside a cluster): %w", err)
+	}
+	meta, err := kube.NewCache(client, 0)
+	if err != nil {
+		return nil, err
+	}
+	meta.Start(ctx)
+	return meta, nil
 }

@@ -34,49 +34,52 @@ type Source interface {
 	Resets() ([]flow.Count, error)
 }
 
-// FlowLabels identify a flow in standalone mode.
-type FlowLabels struct {
-	LocalAddr  string
-	RemoteAddr string
-	Port       uint16
-	Role       flow.Role
+// Side is one end of a flow as label values. Standalone mode only uses Addr; Kubernetes mode
+// uses the other fields. Unused fields stay empty.
+type Side struct {
+	Addr      string
+	Namespace string
+	Pod       string
+	Workload  string
+	Kind      string
 }
 
-// RetransmitLabels are the labels of tcplens_tcp_retransmits_total.
-type RetransmitLabels struct {
-	LocalAddr  string
-	RemoteAddr string
-	Port       uint16
-	Role       flow.Role
-	State      string
+// Labels identify one series of a flow metric.
+type Labels struct {
+	Local  Side
+	Remote Side
+	// Port is the service port: the remote port when the local side is the client, the local
+	// port when it is the server.
+	Port uint16
+	Role flow.Role
+	// Detail is the metric-specific label: the TCP state of a retransmit, the result of a
+	// connect or the direction of a reset. It is empty for the other metrics.
+	Detail string
 }
 
-// ConnectLabels are the labels of tcplens_tcp_connect_duration_seconds. The local side is
-// always the client, so Port is the remote port and there is no role.
-type ConnectLabels struct {
-	LocalAddr  string
-	RemoteAddr string
-	Port       uint16
-	Result     string
+// Resolver names the two ends of a flow.
+type Resolver interface {
+	Local(k flow.Key) Side
+	Remote(k flow.Key) Side
 }
 
-// ResetLabels are the labels of tcplens_tcp_resets_total.
-type ResetLabels struct {
-	LocalAddr  string
-	RemoteAddr string
-	Port       uint16
-	Role       flow.Role
-	Direction  string
-}
+// AddrResolver names both ends of a flow by IP address. It is the resolver of standalone mode.
+type AddrResolver struct{}
+
+// Local implements Resolver.
+func (AddrResolver) Local(k flow.Key) Side { return Side{Addr: k.Local.String()} }
+
+// Remote implements Resolver.
+func (AddrResolver) Remote(k flow.Key) Side { return Side{Addr: k.Remote.String()} }
 
 // Sink receives deltas and collection results.
 type Sink interface {
-	AddRetransmits(labels RetransmitLabels, delta uint64)
-	AddConnectionsOpened(labels FlowLabels, delta uint64)
-	AddConnectionsClosed(labels FlowLabels, delta uint64)
-	ObserveConnectLatency(labels ConnectLabels, delta hist.Hist)
-	ObserveRTT(labels FlowLabels, delta hist.Hist)
-	AddResets(labels ResetLabels, delta uint64)
+	AddRetransmits(labels Labels, delta uint64)
+	AddConnectionsOpened(labels Labels, delta uint64)
+	AddConnectionsClosed(labels Labels, delta uint64)
+	ObserveConnectLatency(labels Labels, delta hist.Hist)
+	ObserveRTT(labels Labels, delta hist.Hist)
+	AddResets(labels Labels, delta uint64)
 	ObserveCollect(duration time.Duration, err error)
 }
 
@@ -86,6 +89,8 @@ type Config struct {
 	Interval time.Duration
 	// Ports classifies flows into service port and role. Defaults to flow.DefaultEphemeralRange.
 	Ports flow.EphemeralRange
+	// Resolver names the ends of each flow. Defaults to AddrResolver.
+	Resolver Resolver
 	// Logger for collection errors. Defaults to slog.Default().
 	Logger *slog.Logger
 }
@@ -113,6 +118,9 @@ func New(src Source, sink Sink, cfg Config) *Collector {
 	}
 	if cfg.Ports == (flow.EphemeralRange{}) {
 		cfg.Ports = flow.DefaultEphemeralRange
+	}
+	if cfg.Resolver == nil {
+		cfg.Resolver = AddrResolver{}
 	}
 	if cfg.Logger == nil {
 		cfg.Logger = slog.Default()
@@ -155,84 +163,46 @@ func (c *Collector) Collect() error {
 	if counts, err := c.src.Retransmits(); err != nil {
 		errs = append(errs, fmt.Errorf("retransmits: %w", err))
 	} else {
-		deltas := map[RetransmitLabels]uint64{}
-		for _, d := range c.retransmits.update(counts) {
-			fl := c.flowLabels(d.Key)
-			l := RetransmitLabels{fl.LocalAddr, fl.RemoteAddr, fl.Port, fl.Role, flow.State(d.Key.Tag).String()}
-			deltas[l] += d.Value
-		}
-		for l, d := range deltas {
-			c.sink.AddRetransmits(l, d)
-		}
+		emitCounts(c.retransmits.update(counts), func(k flow.Key) (Labels, bool) {
+			return c.labels(k, flow.State(k.Tag).String()), true
+		}, c.sink.AddRetransmits)
 	}
 
 	if counts, err := c.src.Connections(); err != nil {
 		errs = append(errs, fmt.Errorf("connections: %w", err))
 	} else {
-		opened, closed := map[FlowLabels]uint64{}, map[FlowLabels]uint64{}
-		for _, d := range c.connections.update(counts) {
-			switch flow.ConnEvent(d.Key.Tag) {
-			case flow.ConnOpened:
-				opened[c.flowLabels(d.Key)] += d.Value
-			case flow.ConnClosed:
-				closed[c.flowLabels(d.Key)] += d.Value
-			}
-		}
-		for l, d := range opened {
-			c.sink.AddConnectionsOpened(l, d)
-		}
-		for l, d := range closed {
-			c.sink.AddConnectionsClosed(l, d)
-		}
+		deltas := c.connections.update(counts)
+		emitCounts(deltas, c.eventLabels(flow.ConnOpened), c.sink.AddConnectionsOpened)
+		emitCounts(deltas, c.eventLabels(flow.ConnClosed), c.sink.AddConnectionsClosed)
 	}
 
 	if hists, err := c.src.ConnectLatency(); err != nil {
 		errs = append(errs, fmt.Errorf("connect latency: %w", err))
 	} else {
-		deltas := map[ConnectLabels]hist.Hist{}
-		for _, d := range c.connectLatency.update(hists) {
-			l := ConnectLabels{
-				LocalAddr:  d.Key.Local.String(),
-				RemoteAddr: d.Key.Remote.String(),
-				Port:       d.Key.RemotePort,
-				Result:     flow.ConnectResult(d.Key.Tag).String(),
+		emitHists(c.connectLatency.update(hists), func(k flow.Key) Labels {
+			// The local side of a connect() is always the client.
+			return Labels{
+				Local:  c.cfg.Resolver.Local(k),
+				Remote: c.cfg.Resolver.Remote(k),
+				Port:   k.RemotePort,
+				Role:   flow.RoleClient,
+				Detail: flow.ConnectResult(k.Tag).String(),
 			}
-			h := deltas[l]
-			h.Add(d.Value)
-			deltas[l] = h
-		}
-		for l, h := range deltas {
-			c.sink.ObserveConnectLatency(l, h)
-		}
+		}, c.sink.ObserveConnectLatency)
 	}
 
 	if hists, err := c.src.RTT(); err != nil {
 		errs = append(errs, fmt.Errorf("rtt: %w", err))
 	} else {
-		deltas := map[FlowLabels]hist.Hist{}
-		for _, d := range c.rtt.update(hists) {
-			l := c.flowLabels(d.Key)
-			h := deltas[l]
-			h.Add(d.Value)
-			deltas[l] = h
-		}
-		for l, h := range deltas {
-			c.sink.ObserveRTT(l, h)
-		}
+		emitHists(c.rtt.update(hists), func(k flow.Key) Labels { return c.labels(k, "") }, c.sink.ObserveRTT)
 	}
 
 	if counts, err := c.src.Resets(); err != nil {
 		errs = append(errs, fmt.Errorf("resets: %w", err))
 	} else {
-		deltas := map[ResetLabels]uint64{}
-		for _, d := range c.resets.update(counts) {
-			fl := c.flowLabels(d.Key)
-			l := ResetLabels{fl.LocalAddr, fl.RemoteAddr, fl.Port, fl.Role, flow.ResetDirection(d.Key.Tag).String()}
-			deltas[l] += d.Value
-		}
-		for l, d := range deltas {
-			c.sink.AddResets(l, d)
-		}
+		emitCounts(c.resets.update(counts), func(k flow.Key) (Labels, bool) {
+			return c.labels(k, flow.ResetDirection(k.Tag).String()), true
+		}, c.sink.AddResets)
 	}
 
 	err := errors.Join(errs...)
@@ -243,9 +213,54 @@ func (c *Collector) Collect() error {
 	return err
 }
 
-func (c *Collector) flowLabels(k flow.Key) FlowLabels {
+// labels names a flow with its service port and role.
+func (c *Collector) labels(k flow.Key, detail string) Labels {
 	port, role := c.cfg.Ports.Classify(k.LocalPort, k.RemotePort)
-	return FlowLabels{LocalAddr: k.Local.String(), RemoteAddr: k.Remote.String(), Port: port, Role: role}
+	return Labels{
+		Local:  c.cfg.Resolver.Local(k),
+		Remote: c.cfg.Resolver.Remote(k),
+		Port:   port,
+		Role:   role,
+		Detail: detail,
+	}
+}
+
+// eventLabels selects the connection counters of one event.
+func (c *Collector) eventLabels(ev flow.ConnEvent) func(flow.Key) (Labels, bool) {
+	return func(k flow.Key) (Labels, bool) {
+		if flow.ConnEvent(k.Tag) != ev {
+			return Labels{}, false
+		}
+		return c.labels(k, ""), true
+	}
+}
+
+// emitCounts adds up the deltas of flows that share labels and hands each sum to add. Flows for
+// which label returns false are skipped.
+func emitCounts(deltas []flow.Count, label func(flow.Key) (Labels, bool), add func(Labels, uint64)) {
+	sums := map[Labels]uint64{}
+	for _, d := range deltas {
+		if l, ok := label(d.Key); ok {
+			sums[l] += d.Value
+		}
+	}
+	for l, v := range sums {
+		add(l, v)
+	}
+}
+
+// emitHists merges the histogram deltas of flows that share labels and hands each to observe.
+func emitHists(deltas []flow.HistCount, label func(flow.Key) Labels, observe func(Labels, hist.Hist)) {
+	sums := map[Labels]hist.Hist{}
+	for _, d := range deltas {
+		l := label(d.Key)
+		h := sums[l]
+		h.Add(d.Value)
+		sums[l] = h
+	}
+	for l, h := range sums {
+		observe(l, h)
+	}
 }
 
 // counterDeltas remembers the last value of every flow of one counter map.

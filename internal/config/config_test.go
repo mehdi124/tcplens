@@ -28,6 +28,8 @@ func TestParseDefaults(t *testing.T) {
 		AttachMode:         "auto",
 		LogLevel:           slog.LevelInfo,
 		EphemeralRangePath: "/proc/sys/net/ipv4/ip_local_port_range",
+		Kubernetes:         "auto",
+		CgroupRoot:         "/sys/fs/cgroup",
 	}
 	if cfg != want {
 		t.Errorf("defaults:\n got %+v\nwant %+v", cfg, want)
@@ -80,6 +82,8 @@ func TestParseErrors(t *testing.T) {
 		{"too many flows", []string{"--max-flows", "99999999"}, nil, "max flows 99999999"},
 		{"rtt sample rate too high", []string{"--rtt-sample-rate", "99999999"}, nil, "rtt sample rate"},
 		{"bad attach mode", []string{"--attach-mode", "kprobe"}, nil, "unknown attach mode"},
+		{"bad kubernetes mode", []string{"--kubernetes", "yes"}, nil, "invalid kubernetes mode"},
+		{"empty cgroup root", []string{"--cgroup-root", ""}, nil, "cgroup root must not be empty"},
 		{"empty ephemeral path", []string{"--ephemeral-range-path", ""}, nil, "must not be empty"},
 	}
 	for _, tt := range tests {
@@ -108,5 +112,25 @@ func TestParseHelp(t *testing.T) {
 func TestEnvName(t *testing.T) {
 	if got := EnvName("ephemeral-range-path"); got != "TCPLENS_EPHEMERAL_RANGE_PATH" {
 		t.Errorf("EnvName = %q", got)
+	}
+}
+
+func TestKubernetesEnabled(t *testing.T) {
+	tests := []struct {
+		mode, kubeconfig string
+		inCluster, want  bool
+	}{
+		{"auto", "", false, false},
+		{"auto", "", true, true},
+		{"auto", "/root/.kube/config", false, true},
+		{"true", "", false, true},
+		{"false", "", true, false},
+		{"false", "/root/.kube/config", true, false},
+	}
+	for _, tt := range tests {
+		c := Config{Kubernetes: tt.mode, Kubeconfig: tt.kubeconfig}
+		if got := c.KubernetesEnabled(tt.inCluster); got != tt.want {
+			t.Errorf("%+v in cluster %v: got %v", c, tt.inCluster, got)
+		}
 	}
 }

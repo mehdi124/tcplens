@@ -15,6 +15,11 @@ import (
 	"testing"
 	"time"
 
+	corev1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/client-go/kubernetes"
+	"k8s.io/client-go/kubernetes/fake"
+
 	"github.com/mehdi124/tcplens/internal/bpf"
 	"github.com/mehdi124/tcplens/internal/flow"
 )
@@ -64,6 +69,8 @@ func (f *fakePrograms) load(opts bpf.Options) (programs, error) {
 
 func noEnv(string) string { return "" }
 
+var defaultKubeClient = newKubeClient
+
 func failLoader(bpf.Options) (programs, error) { return nil, bpf.ErrNoBTF }
 
 func freeAddr(t *testing.T) string {
@@ -98,11 +105,17 @@ func TestRunErrors(t *testing.T) {
 		{name: "unknown flag", args: []string{"--nope"}, wantErr: "flag provided but not defined"},
 		{name: "help", args: []string{"--help"}, wantIs: flag.ErrHelp},
 		{name: "load failure", args: []string{"--ephemeral-range-path", "/nonexistent"}, wantIs: bpf.ErrNoBTF},
+		{name: "no cluster", args: []string{"--kubernetes", "true", "--kubeconfig", "/nonexistent", "--ephemeral-range-path", "/nonexistent"}, wantErr: "use --kubernetes=false"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			var out, errOut bytes.Buffer
-			err := run(context.Background(), tt.args, noEnv, &out, &errOut, failLoader)
+			fake := &fakePrograms{}
+			load := failLoader
+			if tt.wantIs == nil {
+				load = fake.load
+			}
+			err := run(context.Background(), tt.args, noEnv, &out, &errOut, load)
 			if err == nil {
 				t.Fatal("expected an error")
 			}
@@ -210,4 +223,57 @@ func waitForReady(t *testing.T, base string) string {
 	}
 	t.Fatal("agent did not become ready")
 	return ""
+}
+
+func TestRunKubernetesLabels(t *testing.T) {
+	yes := true
+	client := fake.NewClientset(
+		&corev1.Pod{
+			ObjectMeta: metav1.ObjectMeta{
+				Name: "web-abc12-x", Namespace: "shop", UID: "uid-web",
+				Labels:          map[string]string{"pod-template-hash": "abc12"},
+				OwnerReferences: []metav1.OwnerReference{{Kind: "ReplicaSet", Name: "web-abc12", Controller: &yes}},
+			},
+			Status: corev1.PodStatus{Phase: corev1.PodRunning, PodIPs: []corev1.PodIP{{IP: "10.0.0.1"}}},
+		},
+		&corev1.Service{
+			ObjectMeta: metav1.ObjectMeta{Name: "api", Namespace: "shop"},
+			Spec:       corev1.ServiceSpec{ClusterIPs: []string{"10.0.0.2"}},
+		},
+	)
+	newKubeClient = func(string, string) (kubernetes.Interface, error) { return client, nil }
+	t.Cleanup(func() { newKubeClient = defaultKubeClient })
+
+	addr := freeAddr(t)
+	fake := &fakePrograms{counts: []flow.Count{{
+		Key: flow.Key{
+			Local: netip.MustParseAddr("10.0.0.1"), Remote: netip.MustParseAddr("10.0.0.2"),
+			LocalPort: 40000, RemotePort: 443, Tag: uint8(flow.StateEstablished),
+		},
+		Value: 7,
+	}}}
+	ctx, cancel := context.WithCancel(context.Background())
+	var out bytes.Buffer
+	var errOut syncBuffer
+	done := make(chan error, 1)
+	env := map[string]string{"KUBERNETES_SERVICE_HOST": "10.96.0.1", "KUBERNETES_SERVICE_PORT": "443"}
+	go func() {
+		done <- run(ctx, []string{"--listen-address", addr, "--ephemeral-range-path", "/nonexistent", "--cgroup-root", "/nonexistent"},
+			func(k string) string { return env[k] }, &out, &errOut, fake.load)
+	}()
+
+	body := waitForReady(t, "http://"+addr)
+	want := `tcplens_tcp_retransmits_total{local_namespace="shop",local_pod="web-abc12-x",local_workload="web",port="443",remote_kind="service",remote_namespace="shop",remote_workload="api",role="client",state="ESTABLISHED"} 7`
+	if !strings.Contains(body, want) {
+		t.Errorf("/metrics missing %q:\n%s", want, body)
+	}
+	cancel()
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{`"mode":"kubernetes"`, "Kubernetes metadata synced", "host network cannot be identified"} {
+		if !strings.Contains(errOut.String(), want) {
+			t.Errorf("logs missing %q", want)
+		}
+	}
 }
