@@ -25,6 +25,9 @@ TAG      ?= $(VERSION)
 
 LIMA_VM  ?= tcplens
 
+comma := ,
+space := $(empty) $(empty)
+
 BUILDER_IMAGE ?= tcplens-builder
 GOMODCACHE    ?= $(shell $(GO) env GOMODCACHE)
 # Extra `docker run` flags, e.g. to mount a local Go toolchain: DOCKER_EXTRA="-v /path/go:/usr/local/go:ro"
@@ -106,9 +109,16 @@ build-all: ## Build the agent for every Linux platform in PLATFORMS
 			-o $(BIN_DIR)/$(BINARY)-$$os-$$arch ./cmd/$(BINARY); \
 	done
 
+IMAGE_ARGS = --build-arg VERSION=$(VERSION) --build-arg COMMIT=$(COMMIT) --build-arg DATE=$(DATE)
+
 .PHONY: image
-image: ## Build the container image
-	docker build --build-arg VERSION=$(VERSION) -t $(IMAGE):$(TAG) .
+image: ## Build the container image for the current platform and load it into Docker
+	docker buildx build $(IMAGE_ARGS) --load -t $(IMAGE):$(TAG) .
+
+.PHONY: image-all
+image-all: ## Build the container image for every platform in PLATFORMS (add PUSH=1 to push)
+	docker buildx build $(IMAGE_ARGS) --platform $(subst $(space),$(comma),$(PLATFORMS)) \
+		$(if $(PUSH),--push,--output type=cacheonly) -t $(IMAGE):$(TAG) .
 
 .PHONY: clean
 clean: ## Remove build output
