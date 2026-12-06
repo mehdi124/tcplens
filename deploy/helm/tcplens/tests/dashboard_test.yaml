@@ -1,0 +1,20 @@
+suite: grafana dashboard
+templates:
+  - templates/dashboard.yaml
+release:
+  name: tcplens
+  namespace: monitoring
+tests:
+  - it: creates no dashboard by default
+    asserts:
+      - hasDocuments: {count: 0}
+
+  - it: creates the dashboard ConfigMap for the Grafana sidecar
+    set:
+      grafanaDashboard: {enabled: true, namespace: grafana, annotations: {grafana_folder: Network}}
+    asserts:
+      - isKind: {of: ConfigMap}
+      - equal: {path: metadata.namespace, value: grafana}
+      - equal: {path: metadata.labels.grafana_dashboard, value: "1"}
+      - equal: {path: metadata.annotations.grafana_folder, value: Network}
+      - matchRegex: {path: "data[\"tcplens.json\"]", pattern: '"uid": "tcplens-overview"'}
