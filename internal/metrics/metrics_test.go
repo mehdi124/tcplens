@@ -216,3 +216,25 @@ tcplens_tcp_retransmits_total{local_namespace="shop",local_pod="web-1",local_wor
 		t.Errorf("lint: %v %v", problems, err)
 	}
 }
+
+func TestExpire(t *testing.T) {
+	m := newTestMetrics()
+	now := time.Unix(1000, 0)
+	m.retransmits.now = func() time.Time { return now }
+	old := lbl("a", "b", 80, flow.RoleServer, "ESTABLISHED")
+	m.AddRetransmits(old, 1)
+	now = now.Add(time.Minute)
+	m.AddRetransmits(lbl("a", "c", 80, flow.RoleServer, "ESTABLISHED"), 1)
+
+	m.Expire(now.Add(-30 * time.Second))
+	if n := m.retransmits.len(); n != 1 {
+		t.Fatalf("series after expire = %d, want 1", n)
+	}
+	if body := scrape(t, m); strings.Contains(body, `remote_addr="b"`) {
+		t.Error("expired series still exported")
+	}
+	m.AddRetransmits(old, 2)
+	if body := scrape(t, m); !strings.Contains(body, `tcplens_tcp_retransmits_total{local_addr="a",port="80",remote_addr="b",role="server",state="ESTABLISHED"} 2`) {
+		t.Error("returning series did not restart from zero")
+	}
+}

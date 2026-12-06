@@ -12,12 +12,23 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/mehdi124/tcplens/internal/cardinality"
 	"github.com/mehdi124/tcplens/internal/flow"
 	"github.com/mehdi124/tcplens/internal/hist"
 )
 
-// DefaultInterval is how often kernel maps are read.
-const DefaultInterval = 5 * time.Second
+// Defaults.
+const (
+	// DefaultInterval is how often kernel maps are read.
+	DefaultInterval = 5 * time.Second
+	// DefaultMaxPeers is how many peers each local side is labeled with.
+	DefaultMaxPeers = 50
+	// DefaultIdleTimeout is how long a series or a peer slot is kept without traffic.
+	DefaultIdleTimeout = 15 * time.Minute
+)
+
+// Other is the label value of peers beyond the per-source peer limit.
+const Other = "other"
 
 // Source reads cumulative per-flow values from the kernel. A feature that is not loaded
 // returns nil.
@@ -61,6 +72,8 @@ type Labels struct {
 type Resolver interface {
 	Local(k flow.Key) Side
 	Remote(k flow.Key) Side
+	// Other is the remote side of peers beyond the peer limit.
+	Other() Side
 }
 
 // AddrResolver names both ends of a flow by IP address. It is the resolver of standalone mode.
@@ -72,6 +85,9 @@ func (AddrResolver) Local(k flow.Key) Side { return Side{Addr: k.Local.String()}
 // Remote implements Resolver.
 func (AddrResolver) Remote(k flow.Key) Side { return Side{Addr: k.Remote.String()} }
 
+// Other implements Resolver.
+func (AddrResolver) Other() Side { return Side{Addr: Other} }
+
 // Sink receives deltas and collection results.
 type Sink interface {
 	AddRetransmits(labels Labels, delta uint64)
@@ -81,6 +97,8 @@ type Sink interface {
 	ObserveRTT(labels Labels, delta hist.Hist)
 	AddResets(labels Labels, delta uint64)
 	ObserveCollect(duration time.Duration, err error)
+	// Expire drops series not updated since before.
+	Expire(before time.Time)
 }
 
 // Config configures a Collector.
@@ -91,6 +109,12 @@ type Config struct {
 	Ports flow.EphemeralRange
 	// Resolver names the ends of each flow. Defaults to AddrResolver.
 	Resolver Resolver
+	// MaxPeers is how many remote sides each local side is labeled with; the others become
+	// Resolver.Other(). 0 means no limit.
+	MaxPeers int
+	// IdleTimeout is how long series and peer slots are kept without traffic. Defaults to
+	// DefaultIdleTimeout.
+	IdleTimeout time.Duration
 	// Logger for collection errors. Defaults to slog.Default().
 	Logger *slog.Logger
 }
@@ -103,6 +127,8 @@ type Collector struct {
 	now  func() time.Time
 
 	mu             sync.Mutex
+	peers          *cardinality.Guard[Side]
+	collectStart   time.Time
 	retransmits    counterDeltas
 	connections    counterDeltas
 	connectLatency histDeltas
@@ -122,10 +148,13 @@ func New(src Source, sink Sink, cfg Config) *Collector {
 	if cfg.Resolver == nil {
 		cfg.Resolver = AddrResolver{}
 	}
+	if cfg.IdleTimeout <= 0 {
+		cfg.IdleTimeout = DefaultIdleTimeout
+	}
 	if cfg.Logger == nil {
 		cfg.Logger = slog.Default()
 	}
-	return &Collector{src: src, sink: sink, cfg: cfg, now: time.Now}
+	return &Collector{src: src, sink: sink, cfg: cfg, now: time.Now, peers: cardinality.New[Side](cfg.MaxPeers)}
 }
 
 // Ready reports whether at least one collection has succeeded.
@@ -158,6 +187,7 @@ func (c *Collector) Collect() error {
 	defer c.mu.Unlock()
 
 	start := c.now()
+	c.collectStart = start
 	var errs []error
 
 	if counts, err := c.src.Retransmits(); err != nil {
@@ -181,9 +211,10 @@ func (c *Collector) Collect() error {
 	} else {
 		emitHists(c.connectLatency.update(hists), func(k flow.Key) Labels {
 			// The local side of a connect() is always the client.
+			local, remote := c.sides(k)
 			return Labels{
-				Local:  c.cfg.Resolver.Local(k),
-				Remote: c.cfg.Resolver.Remote(k),
+				Local:  local,
+				Remote: remote,
 				Port:   k.RemotePort,
 				Role:   flow.RoleClient,
 				Detail: flow.ConnectResult(k.Tag).String(),
@@ -205,6 +236,10 @@ func (c *Collector) Collect() error {
 		}, c.sink.AddResets)
 	}
 
+	idleSince := start.Add(-c.cfg.IdleTimeout)
+	c.peers.Expire(idleSince)
+	c.sink.Expire(idleSince)
+
 	err := errors.Join(errs...)
 	c.sink.ObserveCollect(c.now().Sub(start), err)
 	if err == nil {
@@ -216,13 +251,24 @@ func (c *Collector) Collect() error {
 // labels names a flow with its service port and role.
 func (c *Collector) labels(k flow.Key, detail string) Labels {
 	port, role := c.cfg.Ports.Classify(k.LocalPort, k.RemotePort)
+	local, remote := c.sides(k)
 	return Labels{
-		Local:  c.cfg.Resolver.Local(k),
-		Remote: c.cfg.Resolver.Remote(k),
+		Local:  local,
+		Remote: remote,
 		Port:   port,
 		Role:   role,
 		Detail: detail,
 	}
+}
+
+// sides names both ends of a flow, replacing the remote side by Other when the local side
+// already has MaxPeers other peers.
+func (c *Collector) sides(k flow.Key) (local, remote Side) {
+	local, remote = c.cfg.Resolver.Local(k), c.cfg.Resolver.Remote(k)
+	if !c.peers.Allow(local, remote, c.collectStart) {
+		remote = c.cfg.Resolver.Other()
+	}
+	return local, remote
 }
 
 // eventLabels selects the connection counters of one event.

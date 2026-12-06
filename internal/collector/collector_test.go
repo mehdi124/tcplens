@@ -92,6 +92,7 @@ type fakeSink struct {
 	totals   map[Labels]uint64
 	adds     int
 	observed []error
+	expired  []time.Time
 	opened   map[Labels]uint64
 	closed   map[Labels]uint64
 	latency  map[Labels]hist.Hist
@@ -149,6 +150,12 @@ func (s *fakeSink) AddRetransmits(l Labels, d uint64) {
 	defer s.mu.Unlock()
 	s.totals[l] += d
 	s.adds++
+}
+
+func (s *fakeSink) Expire(before time.Time) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.expired = append(s.expired, before)
 }
 
 func (s *fakeSink) ObserveCollect(_ time.Duration, err error) {
@@ -453,6 +460,8 @@ func (podResolver) Remote(k flow.Key) Side {
 	return Side{Namespace: "shop", Workload: "db", Kind: "statefulset"}
 }
 
+func (podResolver) Other() Side { return Side{Workload: Other, Kind: Other} }
+
 func TestCollectUsesResolver(t *testing.T) {
 	a := flow.Key{Local: client, Remote: server, LocalPort: 40001, RemotePort: 5432, Tag: uint8(flow.StateEstablished)}
 	b := flow.Key{Local: client, Remote: netip.MustParseAddr("10.0.0.3"), LocalPort: 40002, RemotePort: 5432, Tag: uint8(flow.StateEstablished)}
@@ -468,5 +477,33 @@ func TestCollectUsesResolver(t *testing.T) {
 	}
 	if len(sink.totals) != 1 || sink.totals[want] != 5 {
 		t.Errorf("totals = %v, want 5 for %+v", sink.totals, want)
+	}
+}
+
+func TestCollectPeerLimit(t *testing.T) {
+	// 10 peers of one local address; 3 get their own labels, 7 are summed into "other".
+	counts := make([]flow.Count, 0, 10)
+	for i := range 10 {
+		counts = append(counts, flow.Count{Key: flow.Key{
+			Local: client, Remote: netip.AddrFrom4([4]byte{10, 1, 0, byte(i)}),
+			LocalPort: 40000, RemotePort: 443, Tag: uint8(flow.StateEstablished),
+		}, Value: 1})
+	}
+	src := &fakeSource{results: [][]flow.Count{counts}}
+	sink := newFakeSink()
+	c := New(src, sink, Config{Logger: quietLog, MaxPeers: 3, IdleTimeout: time.Minute})
+	now := time.Unix(1000, 0)
+	c.now = func() time.Time { return now }
+	if err := c.Collect(); err != nil {
+		t.Fatal(err)
+	}
+	if len(sink.totals) != 4 {
+		t.Errorf("series = %d, want 3 peers and other: %v", len(sink.totals), sink.totals)
+	}
+	if got := sink.totals[lbl("10.0.0.1", Other, 443, flow.RoleClient, "ESTABLISHED")]; got != 7 {
+		t.Errorf("other = %d, want 7", got)
+	}
+	if len(sink.expired) != 1 || !sink.expired[0].Equal(now.Add(-time.Minute)) {
+		t.Errorf("Expire calls = %v, want one at now-1m", sink.expired)
 	}
 }

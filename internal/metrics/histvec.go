@@ -3,6 +3,7 @@ package metrics
 import (
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/prometheus/client_golang/prometheus"
 
@@ -12,8 +13,9 @@ import (
 
 // series is the cumulative value of one label set.
 type series[V any] struct {
-	labels []string
-	value  V
+	labels  []string
+	value   V
+	updated time.Time
 }
 
 // flowVec keeps the cumulative value of every label set of one flow metric and exposes them as
@@ -24,6 +26,7 @@ type flowVec[V any] struct {
 	labels flowLabels
 	merge  func(*V, V)
 	metric func(*prometheus.Desc, V, []string) prometheus.Metric
+	now    func() time.Time
 
 	mu     sync.Mutex
 	series map[string]*series[V]
@@ -37,6 +40,7 @@ func newFlowVec[V any](name, help string, labels flowLabels, merge func(*V, V),
 		labels: labels,
 		merge:  merge,
 		metric: metric,
+		now:    time.Now,
 		series: map[string]*series[V]{},
 	}
 }
@@ -53,6 +57,26 @@ func (v *flowVec[V]) add(l collector.Labels, delta V) {
 		v.series[key] = s
 	}
 	v.merge(&s.value, delta)
+	s.updated = v.now()
+}
+
+// expire drops series not updated since before. A series that comes back starts from zero,
+// which Prometheus handles as a counter reset.
+func (v *flowVec[V]) expire(before time.Time) {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	for k, s := range v.series {
+		if s.updated.Before(before) {
+			delete(v.series, k)
+		}
+	}
+}
+
+// len returns the number of series.
+func (v *flowVec[V]) len() int {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	return len(v.series)
 }
 
 // Describe implements prometheus.Collector.

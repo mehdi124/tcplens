@@ -117,7 +117,7 @@ func run(ctx context.Context, args []string, getenv func(string) string, stdout,
 		}
 		schema, resolver, waitForKube = metrics.Kubernetes, kube.NewResolver(meta, cgroups), meta.WaitForSync
 	}
-	logger.Info("labeling flows", "mode", schema.Name())
+	logger.Info("labeling flows", "mode", schema.Name(), "max_peers", cfg.MaxPeers, "idle_timeout", cfg.IdleTimeout.String())
 
 	m := metrics.New(info, kernel, schema)
 	attached := progs.Info()
@@ -133,10 +133,12 @@ func run(ctx context.Context, args []string, getenv func(string) string, stdout,
 	}
 
 	coll := collector.New(progs, m, collector.Config{
-		Interval: cfg.CollectInterval,
-		Ports:    ports,
-		Resolver: resolver,
-		Logger:   logger,
+		Interval:    cfg.CollectInterval,
+		Ports:       ports,
+		Resolver:    resolver,
+		MaxPeers:    int(cfg.MaxPeers),
+		IdleTimeout: cfg.IdleTimeout,
+		Logger:      logger,
 	})
 	srv := server.New(server.Config{
 		Addr:        cfg.ListenAddress,

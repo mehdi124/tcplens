@@ -3,7 +3,8 @@
 #
 # It starts the agent, injects packet loss on the loopback interface with tc netem, drives TCP
 # traffic with iperf3 and checks that retransmits, connection counters, connect latency
-# (including a refused connect), RTT and resets are exported. Needs root, tc,
+# (including a refused connect), RTT and resets are exported, and that a scan of many addresses
+# is bounded by the peer limit. Needs root, tc,
 # iperf3 and curl. Usage: hack/e2e/standalone.sh [path/to/tcplens-agent]
 set -euo pipefail
 
@@ -12,6 +13,8 @@ PORT=${TCPLENS_E2E_PORT:-19890}
 IPERF_PORT=${TCPLENS_E2E_IPERF_PORT:-15201}
 REFUSED_PORT=${TCPLENS_E2E_REFUSED_PORT:-15999}
 LOSS=${TCPLENS_E2E_LOSS:-20%}
+MAX_PEERS=20
+SCAN=500
 BASE="http://127.0.0.1:${PORT}"
 WORK=$(mktemp -d)
 AGENT_PID=""
@@ -63,9 +66,10 @@ wait_for() {
 }
 
 log "starting ${AGENT}"
-"${AGENT}" --listen-address "127.0.0.1:${PORT}" --collect-interval 1s >"${WORK}/agent.log" 2>&1 &
+"${AGENT}" --listen-address "127.0.0.1:${PORT}" --collect-interval 1s --max-peers "${MAX_PEERS}" >"${WORK}/agent.log" 2>&1 &
 AGENT_PID=$!
 wait_for "readiness" "${BASE}/readyz"
+grep -q '"mode":"standalone"' "${WORK}/agent.log" || fail "agent did not start in standalone mode"
 curl -sf "${BASE}/healthz" >/dev/null || fail "/healthz failed"
 grep -q '^tcplens_agent_bpf_program_info{' <<<"$(scrape)" || fail "program info metric missing"
 
@@ -117,6 +121,19 @@ grep -q "^tcplens_tcp_rtt_seconds_count{.*port=\"${IPERF_PORT}\"" <<<"${metrics}
 	fail "no RTT samples for port ${IPERF_PORT}"
 grep -q "^tcplens_tcp_resets_total{direction=\"received\",.*port=\"${REFUSED_PORT}\"" <<<"${metrics}" ||
 	fail "reset from the refused connect to port ${REFUSED_PORT} not counted"
+
+log "scanning ${SCAN} loopback addresses with a limit of ${MAX_PEERS} peers"
+for i in $(seq 1 "${SCAN}"); do
+	(exec 3<>"/dev/tcp/127.0.$((i / 250 + 1)).$((i % 250 + 1))/${REFUSED_PORT}") 2>/dev/null || true
+done
+sleep 2
+metrics=$(scrape)
+peers=$(grep '^tcplens_tcp_connect_duration_seconds_count{local_addr="127.0.0.1",' <<<"${metrics}" |
+	grep -o 'remote_addr="[^"]*"' | sort -u | wc -l)
+log "remote_addr values for 127.0.0.1: ${peers}"
+(( peers <= MAX_PEERS + 1 )) || fail "${peers} peers exported, want at most ${MAX_PEERS} plus other"
+grep -q "^tcplens_tcp_connect_duration_seconds_count{local_addr=\"127.0.0.1\",port=\"${REFUSED_PORT}\",remote_addr=\"other\",result=\"refused\"}" <<<"${metrics}" ||
+	fail "scan beyond the peer limit not counted as other"
 
 log "stopping agent"
 kill -TERM "${AGENT_PID}"

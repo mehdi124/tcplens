@@ -138,6 +138,15 @@ func (m *Metrics) AddResets(l collector.Labels, delta uint64) { m.resets.add(l, 
 // ObserveRTT implements collector.Sink.
 func (m *Metrics) ObserveRTT(l collector.Labels, delta hist.Hist) { m.rtt.add(l, delta) }
 
+// Expire implements collector.Sink.
+func (m *Metrics) Expire(before time.Time) {
+	for _, v := range []interface{ expire(time.Time) }{
+		m.retransmits, m.opened, m.closed, m.connectDuration, m.rtt, m.resets,
+	} {
+		v.expire(before)
+	}
+}
+
 // ObserveCollect implements collector.Sink.
 func (m *Metrics) ObserveCollect(d time.Duration, err error) {
 	m.collectDuration.Observe(d.Seconds())

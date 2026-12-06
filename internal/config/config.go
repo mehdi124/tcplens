@@ -29,6 +29,7 @@ const (
 	MinMaxFlows        = 1024
 	MaxMaxFlows        = 1 << 22
 	MaxRTTSampleRate   = 1 << 20
+	MaxMaxPeers        = 100_000
 )
 
 // Kubernetes modes.
@@ -45,6 +46,8 @@ type Config struct {
 	CollectInterval    time.Duration
 	MaxFlows           uint
 	RTTSampleRate      uint
+	MaxPeers           uint
+	IdleTimeout        time.Duration
 	AttachMode         bpf.AttachMode
 	LogLevel           slog.Level
 	EnablePprof        bool
@@ -71,6 +74,10 @@ func Parse(args []string, getenv func(string) string, output io.Writer) (Config,
 	fs.UintVar(&cfg.MaxFlows, "max-flows", bpf.DefaultMaxFlows, "flows tracked per kernel map; the least recently used are evicted")
 	fs.UintVar(&cfg.RTTSampleRate, "rtt-sample-rate", bpf.DefaultRTTSampleRate,
 		"sample the RTT of one received TCP segment in N; 1 samples every segment, 0 disables RTT")
+	fs.UintVar(&cfg.MaxPeers, "max-peers", collector.DefaultMaxPeers,
+		"remote peers labeled per local pod or address; the rest are labeled \"other\". 0 means no limit")
+	fs.DurationVar(&cfg.IdleTimeout, "idle-timeout", collector.DefaultIdleTimeout,
+		"drop series and release peer slots after this long without traffic")
 	fs.StringVar(&attachMode, "attach-mode", string(bpf.AttachAuto),
 		"kernel hook type: auto (tp_btf, falling back to fentry), tp_btf or fentry")
 	fs.StringVar(&logLevel, "log-level", "info", "log level: debug, info, warn or error")
@@ -162,6 +169,12 @@ func (c Config) Validate() error {
 	}
 	if c.MaxFlows < MinMaxFlows || c.MaxFlows > MaxMaxFlows {
 		errs = append(errs, fmt.Errorf("max flows %d must be between %d and %d", c.MaxFlows, MinMaxFlows, MaxMaxFlows))
+	}
+	if c.MaxPeers > MaxMaxPeers {
+		errs = append(errs, fmt.Errorf("max peers %d must be at most %d", c.MaxPeers, MaxMaxPeers))
+	}
+	if c.IdleTimeout < 2*c.CollectInterval {
+		errs = append(errs, fmt.Errorf("idle timeout %s must be at least twice the collect interval %s", c.IdleTimeout, c.CollectInterval))
 	}
 	if c.RTTSampleRate > MaxRTTSampleRate {
 		errs = append(errs, fmt.Errorf("rtt sample rate %d must be at most %d", c.RTTSampleRate, MaxRTTSampleRate))

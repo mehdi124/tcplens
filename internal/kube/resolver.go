@@ -75,6 +75,11 @@ func (r *Resolver) Remote(k flow.Key) collector.Side {
 	return collector.Side{Workload: k.Remote.String(), Kind: KindExternal}
 }
 
+// Other implements collector.Resolver.
+func (r *Resolver) Other() collector.Side {
+	return collector.Side{Workload: collector.Other, Kind: collector.Other}
+}
+
 func podSide(p *corev1.Pod) collector.Side {
 	return collector.Side{Namespace: p.Namespace, Pod: p.Name, Workload: WorkloadOf(p).Name}
 }
