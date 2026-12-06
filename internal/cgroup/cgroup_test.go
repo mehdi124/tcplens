@@ -23,6 +23,9 @@ func TestPodUIDFromPath(t *testing.T) {
 		// cgroupfs driver
 		{"/kubepods/burstable/pod0f1e2d3c-4b5a-6978-8796-a5b4c3d2e1f0/0123456789ab", uid},
 		{"/kubepods/pod0f1e2d3c-4b5a-6978-8796-a5b4c3d2e1f0", uid},
+		// static pods use the manifest hash
+		{"/kubepods.slice/kubepods-burstable.slice/kubepods-burstable-pod98791f8fb4ce5a7fae209aa426f07c2a.slice/cri-containerd-x.scope", "98791f8fb4ce5a7fae209aa426f07c2a"},
+		{"/kubepods/burstable/pod98791f8fb4ce5a7fae209aa426f07c2a/abc", "98791f8fb4ce5a7fae209aa426f07c2a"},
 		// not pods
 		{"/kubepods.slice/kubepods-burstable.slice", ""},
 		{"/system.slice/containerd.service", ""},

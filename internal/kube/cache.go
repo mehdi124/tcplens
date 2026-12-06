@@ -96,7 +96,8 @@ func (c *Cache) WaitForSync(ctx context.Context) error {
 // Shutdown waits for the informer goroutines to exit after the Start context is canceled.
 func (c *Cache) Shutdown() { c.factory.Shutdown() }
 
-// PodByUID returns the pod with the given UID.
+// PodByUID returns the pod with the given UID, or the mirror pod of the static pod with the given
+// manifest hash.
 func (c *Cache) PodByUID(uid string) (*corev1.Pod, bool) {
 	return first[*corev1.Pod](c.pods.GetIndexer(), byUID, uid)
 }
@@ -159,12 +160,18 @@ func podIPs(obj any) ([]string, error) {
 	return normalize(ips), nil
 }
 
+// podUID indexes a pod by its UID and, for the mirror pod of a static pod, by the manifest hash
+// the kubelet uses as UID for the pod's cgroup.
 func podUID(obj any) ([]string, error) {
 	pod, ok := obj.(*corev1.Pod)
 	if !ok {
 		return nil, nil
 	}
-	return []string{string(pod.UID)}, nil
+	uids := []string{string(pod.UID)}
+	if hash := pod.Annotations[corev1.MirrorPodAnnotationKey]; hash != "" {
+		uids = append(uids, hash)
+	}
+	return uids, nil
 }
 
 func serviceIPs(obj any) ([]string, error) {
@@ -179,6 +186,9 @@ func serviceIPs(obj any) ([]string, error) {
 	return normalize(ips), nil // "None" (headless) does not parse and is dropped
 }
 
+// nodeIPs indexes a node by its addresses and by the first address of each of its pod CIDRs.
+// Bridge-based CNIs (kindnet, flannel, the bridge plugin) give that address to the node's
+// bridge, and the kubelet's health probes to pods come from it.
 func nodeIPs(obj any) ([]string, error) {
 	node, ok := obj.(*corev1.Node)
 	if !ok {
@@ -188,6 +198,15 @@ func nodeIPs(obj any) ([]string, error) {
 	for _, a := range node.Status.Addresses {
 		if a.Type == corev1.NodeInternalIP || a.Type == corev1.NodeExternalIP {
 			ips = append(ips, a.Address)
+		}
+	}
+	cidrs := node.Spec.PodCIDRs
+	if len(cidrs) == 0 && node.Spec.PodCIDR != "" {
+		cidrs = []string{node.Spec.PodCIDR}
+	}
+	for _, c := range cidrs {
+		if p, err := netip.ParsePrefix(c); err == nil {
+			ips = append(ips, p.Masked().Addr().Next().String())
 		}
 	}
 	return normalize(ips), nil
@@ -219,6 +238,7 @@ func trim(obj any) (any, error) {
 	case *corev1.Node:
 		return &corev1.Node{
 			ObjectMeta: trimMeta(o.ObjectMeta),
+			Spec:       corev1.NodeSpec{PodCIDR: o.Spec.PodCIDR, PodCIDRs: o.Spec.PodCIDRs},
 			Status:     corev1.NodeStatus{Addresses: o.Status.Addresses},
 		}, nil
 	default:

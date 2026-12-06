@@ -32,8 +32,9 @@ const DefaultMinRescan = 5 * time.Second
 var ErrNotCgroup2 = errors.New("not a cgroup v2 file system")
 
 // podUID matches the pod UID in a kubelet cgroup path segment. The systemd cgroup driver writes
-// the UID with underscores instead of dashes.
-var podUID = regexp.MustCompile(`(?:^|-)pod([0-9a-f]{8}[-_][0-9a-f]{4}[-_][0-9a-f]{4}[-_][0-9a-f]{4}[-_][0-9a-f]{12})(?:\.slice)?$`)
+// the UID with underscores instead of dashes. Static pods have no API UID; the kubelet uses the
+// hash of their manifest, 32 hex digits, which the mirror pod carries in an annotation.
+var podUID = regexp.MustCompile(`(?:^|-)pod([0-9a-f]{8}[-_][0-9a-f]{4}[-_][0-9a-f]{4}[-_][0-9a-f]{4}[-_][0-9a-f]{12}|[0-9a-f]{32})(?:\.slice)?$`)
 
 // PodUIDFromPath returns the UID of the pod a cgroup path belongs to.
 func PodUIDFromPath(path string) (string, bool) {

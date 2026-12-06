@@ -68,12 +68,18 @@ func TestCacheLookups(t *testing.T) {
 	}
 	node := &corev1.Node{
 		ObjectMeta: metav1.ObjectMeta{Name: "node-1"},
+		Spec:       corev1.NodeSpec{PodCIDRs: []string{"10.244.1.0/24", "fd00:10:244:1::/64"}},
 		Status: corev1.NodeStatus{Addresses: []corev1.NodeAddress{
 			{Type: corev1.NodeInternalIP, Address: "192.168.1.10"},
 			{Type: corev1.NodeHostName, Address: "node-1"},
 		}},
 	}
-	c, client := startCache(t, web, hostNet, done, svc, headless, node)
+	static := pod("kube-system", "kube-apiserver-node-1", "uid-mirror", "192.168.1.10", func(p *corev1.Pod) {
+		p.Spec.HostNetwork = true
+		p.Annotations = map[string]string{corev1.MirrorPodAnnotationKey: "98791f8fb4ce5a7fae209aa426f07c2a"}
+		p.OwnerReferences = owned("Node", "node-1")
+	})
+	c, client := startCache(t, web, hostNet, done, svc, headless, node, static)
 
 	tests := []struct {
 		ip   string
@@ -98,6 +104,10 @@ func TestCacheLookups(t *testing.T) {
 	p, ok := c.PodByUID("uid-proxy")
 	if !ok || WorkloadOf(p) != (Workload{"kube-system", "kube-proxy", KindDaemonSet}) {
 		t.Errorf("PodByUID(uid-proxy) = %+v, %v", p, ok)
+	}
+	p, ok = c.PodByUID("98791f8fb4ce5a7fae209aa426f07c2a")
+	if !ok || WorkloadOf(p) != (Workload{"kube-system", "kube-apiserver", KindStaticPod}) {
+		t.Errorf("PodByUID(static pod hash) = %+v, %v", p, ok)
 	}
 	// Only the fields tcplens uses are stored.
 	p, _ = c.PodByUID("uid-web")
