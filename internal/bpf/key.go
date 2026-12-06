@@ -17,14 +17,15 @@ const (
 // rawFlowKey has the memory layout of struct flow_key in bpf/common.h. Every per-flow map uses
 // it, so one Go type reads them all; loader_linux.go checks it against the generated types.
 type rawFlowKey struct {
-	_      structs.HostLayout
-	Saddr  [16]uint8
-	Daddr  [16]uint8
-	Lport  uint16
-	Rport  uint16
-	Family uint8
-	Tag    uint8
-	Pad    [2]uint8
+	_        structs.HostLayout
+	Saddr    [16]uint8
+	Daddr    [16]uint8
+	Lport    uint16
+	Rport    uint16
+	Family   uint8
+	Tag      uint8
+	Pad      [2]uint8
+	CgroupId uint64 //nolint:revive // must match the name bpf2go generates
 }
 
 // decodeKey converts a kernel flow_key into a flow.Key.
@@ -47,6 +48,7 @@ func decodeKey(k rawFlowKey) (flow.Key, bool) {
 		LocalPort:  k.Lport,
 		RemotePort: k.Rport,
 		Tag:        k.Tag,
+		Cgroup:     k.CgroupId,
 	}, true
 }
 

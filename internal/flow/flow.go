@@ -19,6 +19,8 @@ type Key struct {
 	// retransmits, a ConnectResult for connect latency, a ConnEvent for connection counters
 	// and a ResetDirection for resets.
 	Tag uint8
+	// Cgroup is the cgroup v2 id of the socket, 0 if unknown. It identifies the local container.
+	Cgroup uint64
 }
 
 // String formats the flow as "local:port -> remote:port [tag]".

@@ -39,6 +39,9 @@ enum {
  * tag is a per-map attribute that splits a flow further: the TCP state for retransmits, the
  * result for connect latency, the event for connection counters and the direction for resets.
  * flow_key_from_sock sets it to the socket state.
+ *
+ * cgroup_id is the cgroup v2 id of the socket (the inode number of its cgroup directory), which
+ * user space maps to a container and pod. It is 0 when the kernel does not track it.
  */
 struct flow_key {
 	__u8 saddr[16];
@@ -48,7 +51,35 @@ struct flow_key {
 	__u8 family;
 	__u8 tag;
 	__u8 _pad[2];
+	__u64 cgroup_id;
 };
+
+/*
+ * The cgroup v2 id of the process that created the socket. Accepted sockets inherit the cgroup
+ * of their listener. This is read from the socket, never from the current task: most hooks run
+ * in softirq context, where the current task is unrelated to the socket.
+ */
+static __always_inline __u64 sock_cgroup_id(struct sock *sk)
+{
+	struct cgroup *cgrp;
+
+	if (!bpf_core_field_exists(sk->sk_cgrp_data))
+		return 0; /* kernel built without CONFIG_SOCK_CGROUP_DATA */
+
+	if (bpf_core_field_exists(sk->sk_cgrp_data.cgroup)) {
+		cgrp = BPF_CORE_READ(sk, sk_cgrp_data.cgroup);
+	} else {
+		struct sock_cgroup_data___old *old = (void *)&sk->sk_cgrp_data;
+		__u64 val = BPF_CORE_READ(old, val);
+
+		if (val & 1)
+			return 0; /* holds net_cls/net_prio data instead of a pointer */
+		cgrp = (struct cgroup *)(unsigned long)val;
+	}
+	if (!cgrp)
+		return 0;
+	return BPF_CORE_READ(cgrp, kn, id);
+}
 
 /* Fill a flow key from a socket. Returns 0 on success, -1 for families we do not track. */
 static __always_inline int flow_key_from_sock(struct sock *sk, struct flow_key *key)
@@ -79,6 +110,7 @@ static __always_inline int flow_key_from_sock(struct sock *sk, struct flow_key *
 		key->lport = bpf_ntohs(BPF_CORE_READ((struct inet_sock *)sk, inet_sport));
 	key->rport = bpf_ntohs(BPF_CORE_READ(sk, __sk_common.skc_dport));
 	key->tag = BPF_CORE_READ(sk, __sk_common.skc_state);
+	key->cgroup_id = sock_cgroup_id(sk);
 	return 0;
 }
 

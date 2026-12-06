@@ -14,14 +14,15 @@ import (
 )
 
 type retransmitFlowKey struct {
-	_      structs.HostLayout
-	Saddr  [16]uint8
-	Daddr  [16]uint8
-	Lport  uint16
-	Rport  uint16
-	Family uint8
-	Tag    uint8
-	Pad    [2]uint8
+	_        structs.HostLayout
+	Saddr    [16]uint8
+	Daddr    [16]uint8
+	Lport    uint16
+	Rport    uint16
+	Family   uint8
+	Tag      uint8
+	Pad      [2]uint8
+	CgroupId uint64
 }
 
 // Names of all BPF objects in the ELF.

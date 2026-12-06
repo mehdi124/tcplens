@@ -72,10 +72,29 @@ struct sock_common {
 	struct in6_addr skc_v6_rcv_saddr;
 };
 
+struct kernfs_node {
+	__u64 id; /* the cgroup id for cgroup directories; a union before Linux 5.5 */
+};
+
+struct cgroup {
+	struct kernfs_node *kn;
+};
+
+/* Linux 5.15 and newer. */
+struct sock_cgroup_data {
+	struct cgroup *cgroup;
+};
+
+/* Before Linux 5.15: a tagged pointer, with the low bit set when it holds net_cls data. */
+struct sock_cgroup_data___old {
+	__u64 val;
+};
+
 struct sock {
 	struct sock_common __sk_common;
 	int sk_err;
 	__u16 sk_protocol; /* a bitfield before Linux 5.6; tcplens needs 5.8+ */
+	struct sock_cgroup_data sk_cgrp_data;
 };
 
 struct inet_sock {
