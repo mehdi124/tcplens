@@ -12,9 +12,8 @@
 </div>
 
 > [!NOTE]
-> tcplens is in early development. All the metrics below work today, labeled by pod and workload
-> on Kubernetes or by IP address on a single Linux host; the Helm chart and Grafana dashboard are
-> next. Star or watch the repo to follow progress.
+> tcplens is in early development and heading for v0.1.0. All the metrics, the Helm chart and the
+> Grafana dashboard below work today. Star or watch the repo to follow progress.
 
 ## Why tcplens?
 
@@ -53,7 +52,21 @@ peers before the rest are counted as `other`, so a port scan cannot blow up your
 
 ## Quick start
 
-Run it on any Linux host with BTF (standalone mode):
+On Kubernetes, with the Prometheus Operator and Grafana from kube-prometheus-stack:
+
+```bash
+helm repo add tcplens https://mehdi124.github.io/tcplens
+helm install tcplens tcplens/tcplens -n tcplens --create-namespace \
+  --set serviceMonitor.enabled=true \
+  --set serviceMonitor.labels.release=kube-prometheus-stack \
+  --set grafanaDashboard.enabled=true
+```
+
+Without Helm: `kubectl apply -f` [`deploy/manifests/tcplens.yaml`](deploy/manifests/tcplens.yaml).
+See [Installation](docs/installation.md) for other Prometheus setups, Pod Security admission and
+upgrades.
+
+On any Linux host with BTF (standalone mode, labeled by IP address):
 
 ```bash
 git clone https://github.com/mehdi124/tcplens.git && cd tcplens
@@ -62,14 +75,14 @@ sudo ./bin/tcplens-agent
 curl -s localhost:9890/metrics | grep ^tcplens_
 ```
 
-See [Getting started](docs/getting-started.md) for configuration and a packet-loss demo.
+See [Getting started](docs/getting-started.md) for a packet-loss demo.
 
-On Kubernetes, coming with v0.1:
+## Grafana dashboard
 
-```bash
-helm repo add tcplens https://mehdi124.github.io/tcplens
-helm install tcplens tcplens/tcplens -n tcplens --create-namespace
-```
+![tcplens Grafana dashboard showing retransmits caused by packet loss on one pod](docs/assets/grafana-dashboard.jpg)
+
+One dashboard shows retransmits, RTT, connect latency and failures, resets and connection churn
+per workload pair, and points at the pods behind a problem. See [Grafana dashboard](docs/grafana.md).
 
 ## How it works
 
@@ -80,7 +93,7 @@ helm install tcplens tcplens/tcplens -n tcplens --create-namespace
 ```
 
 Small C programs attach to stable kernel tracepoints (with fentry fallbacks), aggregate
-TCP events in BPF maps, and the Go agent turns them into Prometheus metrics labelled with
+TCP events in BPF maps, and the Go agent turns them into Prometheus metrics labeled with
 Kubernetes metadata.
 
 ## Requirements
@@ -89,20 +102,28 @@ Kubernetes metadata.
   Debian 12+ and RHEL 9 all qualify
 - cgroup v2 for per-pod attribution
 - Kubernetes 1.27+ (or run standalone on any Linux host)
+- Three capabilities, not privileged: `CAP_BPF`, `CAP_PERFMON`, `CAP_SYS_RESOURCE`
+  ([security](docs/security.md))
 
 ## Roadmap
 
 - [x] TCP retransmit counters on a single host
 - [x] RTT, connect latency, resets and connection churn (IPv4 and IPv6)
 - [x] Pod and workload labels with bounded cardinality
-- [ ] Helm chart and Grafana dashboard
+- [x] Helm chart, Grafana dashboard and signed multi-arch releases
 - [ ] End-to-end tests with injected packet loss and delay
 - [ ] v0.1.0 release
 - [ ] Later: DNS latency, drop reasons, OTLP export, `kubectl tcplens top`
 
 ## Documentation
 
-See [`docs/`](docs/). Every feature has its own page under [`docs/features/`](docs/features/).
+| | |
+| --- | --- |
+| [Installation](docs/installation.md) | Helm, manifests, Prometheus, single host, upgrades |
+| [Configuration](docs/configuration.md) | Every flag and Helm value |
+| [Features](docs/features/) | One page per metric: what it measures, labels, example queries |
+| [Grafana dashboard](docs/grafana.md) | Panels, how to read them, alert rules |
+| [Security](docs/security.md) | Capabilities, RBAC, what is collected, verifying releases |
 
 ## Contributing
 

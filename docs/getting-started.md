@@ -2,8 +2,8 @@
 
 This page runs tcplens in **standalone mode**: a single binary on one Linux host, exporting
 Prometheus metrics labeled by IP address. In a Kubernetes pod the agent labels flows by pod and
-workload instead (see [Kubernetes labels](./features/kubernetes-labels.md)); the Helm chart is
-coming in a later release.
+workload instead (see [Kubernetes labels](./features/kubernetes-labels.md)); to install it on a
+cluster, see [Installation](./installation.md).
 
 ## Requirements
 
@@ -21,7 +21,8 @@ ls -l /sys/kernel/btf/vmlinux
 
 ## Build
 
-Releases will ship prebuilt binaries. Until then, build from source with Go 1.26+:
+Prebuilt binaries are on the [releases page](https://github.com/mehdi124/tcplens/releases)
+([how to install](./installation.md#single-host)). To build from source you need Go 1.26+:
 
 ```bash
 git clone https://github.com/mehdi124/tcplens.git
@@ -95,34 +96,14 @@ scrape_configs:
 ## Configuration
 
 Every flag can also be set with an environment variable: `--max-flows` becomes
-`TCPLENS_MAX_FLOWS`. A flag on the command line wins over the environment.
+`TCPLENS_MAX_FLOWS`. For example, to read the maps every second and label at most 20 peers per
+address:
 
-| Flag | Default | Description |
-| --- | --- | --- |
-| `--listen-address` | `:9890` | Address of the HTTP server |
-| `--metrics-path` | `/metrics` | Path where metrics are served |
-| `--collect-interval` | `5s` | How often kernel maps are read (minimum `100ms`) |
-| `--max-flows` | `65536` | Flows tracked per kernel map (1024 to 4194304); least recently used flows are evicted |
-| `--rtt-sample-rate` | `8` | Sample the RTT of one received segment in N; `1` samples every segment, `0` disables RTT |
-| `--max-peers` | `50` | Remote peers labeled per local pod or address; the rest are labeled `other`. `0` disables the limit ([details](./features/cardinality.md)) |
-| `--idle-timeout` | `15m` | Drop series and release peer slots after this long without traffic |
-| `--kubernetes` | `auto` | Label flows by pod and workload: `auto` (in a pod, or with `--kubeconfig`), `true` or `false` ([details](./features/kubernetes-labels.md)) |
-| `--kubeconfig` | | kubeconfig file for Kubernetes mode; empty uses the in-cluster service account |
-| `--cgroup-root` | `/sys/fs/cgroup` | Mount point of the host cgroup v2 file system, used to find the pod of each socket |
-| `--attach-mode` | `auto` | Kernel hook type: `auto` (tp_btf, falling back to fentry), `tp_btf` or `fentry` |
-| `--log-level` | `info` | `debug`, `info`, `warn` or `error` |
-| `--enable-pprof` | `false` | Serve Go profiling endpoints under `/debug/pprof/` |
-| `--ephemeral-range-path` | `/proc/sys/net/ipv4/ip_local_port_range` | File with the ephemeral port range, used to tell clients from servers |
-| `--version` | | Print version information and exit |
+```bash
+sudo ./bin/tcplens-agent --collect-interval 1s --max-peers 20
+```
 
-## HTTP endpoints
-
-| Path | Description |
-| --- | --- |
-| `/metrics` | Prometheus and OpenMetrics text format |
-| `/healthz` | Always `200 ok` while the process runs (liveness) |
-| `/readyz` | `200 ok` after the first successful collection, `503` before (readiness) |
-| `/debug/pprof/` | Go profiling, only with `--enable-pprof` |
+[Configuration](./configuration.md) lists every flag and the HTTP endpoints.
 
 ## Overhead
 
