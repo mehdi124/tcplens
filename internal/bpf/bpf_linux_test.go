@@ -336,6 +336,9 @@ func TestBPFDualStackIsUnmapped(t *testing.T) {
 			return
 		}
 	}
+	for _, c := range conns {
+		t.Logf("seen: %s = %d", c.Key, c.Value)
+	}
 	t.Errorf("no server-side open counted on port %d", port)
 }
 
@@ -430,6 +433,28 @@ func testBPFConnectLatencyAndConnections(t *testing.T, p *Programs, fam family) 
 		case (c.Key.RemotePort == port || c.Key.LocalPort == port) && flow.ConnEvent(c.Key.Tag) == flow.ConnClosed:
 			closed += c.Value
 		}
+	}
+	// The kernel zeroes the client's ephemeral port, so all dials share one entry per side.
+	var clientKeys, serverKeys int
+	for _, c := range conns {
+		if flow.ConnEvent(c.Key.Tag) != flow.ConnOpened {
+			continue
+		}
+		switch {
+		case c.Key.RemotePort == port:
+			clientKeys++
+			if c.Key.LocalPort != 0 {
+				t.Errorf("client key %s keeps its ephemeral port", c.Key)
+			}
+		case c.Key.LocalPort == port:
+			serverKeys++
+			if c.Key.RemotePort != 0 {
+				t.Errorf("server key %s keeps the client's ephemeral port", c.Key)
+			}
+		}
+	}
+	if clientKeys != 1 || serverKeys != 1 {
+		t.Errorf("%d client and %d server entries for %d connections, want 1 and 1", clientKeys, serverKeys, dials)
 	}
 	if clientOpened != dials || serverOpened != dials || closed != 2*dials {
 		for _, c := range conns {

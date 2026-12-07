@@ -36,10 +36,19 @@ func (r EphemeralRange) Contains(port uint16) bool {
 
 // Classify returns the service port of a flow and the role of the local socket.
 //
-// Clients connect from an ephemeral port to a service port, so the side whose port is outside
-// the ephemeral range is the server. When both or neither port is ephemeral the lower port is
-// reported as the service port and the role is unknown.
+// The kernel programs decide the role of each socket and zero the client's ephemeral port:
+// a zero remote port means the local socket is the server, a zero local port that it is the
+// client. Flows with both ports set fall back to the port range: clients connect from an
+// ephemeral port to a service port, so the side whose port is outside the ephemeral range is
+// the server. When both or neither port is ephemeral the lower port is reported as the service
+// port and the role is unknown.
 func (r EphemeralRange) Classify(localPort, remotePort uint16) (servicePort uint16, role Role) {
+	switch {
+	case remotePort == 0 && localPort != 0:
+		return localPort, RoleServer
+	case localPort == 0 && remotePort != 0:
+		return remotePort, RoleClient
+	}
 	localEph, remoteEph := r.Contains(localPort), r.Contains(remotePort)
 	switch {
 	case localEph && !remoteEph:

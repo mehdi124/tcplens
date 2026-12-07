@@ -53,6 +53,12 @@ func TestClassify(t *testing.T) {
 		{"neither ephemeral", 8080, 9090, 8080, RoleUnknown},
 		{"range edges", 32768, 60999, 32768, RoleUnknown},
 		{"just outside range", 32767, 61000, 32767, RoleUnknown},
+		// The kernel zeroes the client's port; this decides even inside the ephemeral range.
+		{"kernel: client", 0, 40000, 40000, RoleClient},
+		{"kernel: server", 40000, 0, 40000, RoleServer},
+		{"kernel: client to low port", 0, 443, 443, RoleClient},
+		{"kernel: server on low port", 5432, 0, 5432, RoleServer},
+		{"both zero", 0, 0, 0, RoleUnknown},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

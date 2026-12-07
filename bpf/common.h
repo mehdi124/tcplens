@@ -81,7 +81,24 @@ static __always_inline __u64 sock_cgroup_id(struct sock *sk)
 	return BPF_CORE_READ(cgrp, kn, id);
 }
 
-/* Fill a flow key from a socket. Returns 0 on success, -1 for families we do not track. */
+/*
+ * Whether the socket is the server side of its connection. listen() sets the accept backlog of
+ * the listening socket, and every socket it accepts is a copy of it that keeps the value.
+ * Sockets opened with connect() never listened and keep a backlog of 0. This also covers
+ * servers listening on port 0 (a port chosen by the kernel).
+ */
+static __always_inline bool sock_is_server(struct sock *sk)
+{
+	return BPF_CORE_READ_BITFIELD_PROBED(sk, sk_max_ack_backlog) != 0;
+}
+
+/*
+ * Fill key from a socket. The client's port is ephemeral, a new one for every connection, so it
+ * is zeroed: lport for client sockets, rport for server sockets. All connections between the
+ * same addresses to the same service port then share one map entry, which keeps maps small
+ * and their churn low however many connections a host opens. The zeroed side also tells user
+ * space the role of the socket. Returns 0 on success, -1 for families we do not track.
+ */
 static __always_inline int flow_key_from_sock(struct sock *sk, struct flow_key *key)
 {
 	__u16 family = BPF_CORE_READ(sk, __sk_common.skc_family);
@@ -109,6 +126,10 @@ static __always_inline int flow_key_from_sock(struct sock *sk, struct flow_key *
 	if (key->lport == 0)
 		key->lport = bpf_ntohs(BPF_CORE_READ((struct inet_sock *)sk, inet_sport));
 	key->rport = bpf_ntohs(BPF_CORE_READ(sk, __sk_common.skc_dport));
+	if (sock_is_server(sk))
+		key->rport = 0;
+	else
+		key->lport = 0;
 	key->tag = BPF_CORE_READ(sk, __sk_common.skc_state);
 	key->cgroup_id = sock_cgroup_id(sk);
 	return 0;

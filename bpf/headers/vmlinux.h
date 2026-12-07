@@ -94,6 +94,7 @@ struct sock {
 	struct sock_common __sk_common;
 	int sk_err;
 	__u16 sk_protocol; /* a bitfield before Linux 5.6; tcplens needs 5.8+ */
+	__u32 sk_max_ack_backlog; /* __u16 before Linux 5.6: read with BPF_CORE_READ_BITFIELD_PROBED */
 	struct sock_cgroup_data sk_cgrp_data;
 };
 

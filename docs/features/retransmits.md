@@ -23,8 +23,8 @@ In Kubernetes mode `local_addr` and `remote_addr` are replaced by
 [pod and workload labels](./kubernetes-labels.md).
 
 The client's ephemeral source port is deliberately **not** a label. Every new connection gets a
-new one, so keeping it would create a new time series per connection. Flows that differ only in
-the ephemeral port are added together.
+new one, so keeping it would create a new time series per connection. The kernel programs drop
+it before they count, so flows that differ only in the ephemeral port share one map entry.
 
 Retransmits in `SYN_SENT` mean SYNs went unanswered: the peer is down, overloaded or firewalled.
 Retransmits in `ESTABLISHED` mean data was lost in flight.
@@ -71,20 +71,25 @@ pointer directly.
 
 ## How roles are decided
 
-The agent reads the ephemeral port range from `/proc/sys/net/ipv4/ip_local_port_range` (or
-`--ephemeral-range-path`). For each flow:
+The kernel programs decide the role of every socket from its accept backlog: `listen()` sets
+it on a listening socket, every socket that `accept()` returns is a copy that keeps it, and a
+socket opened with `connect()` never has one. So:
 
-- local port in the range and remote port outside it: this host is the **client**, `port` is the
-  remote port
-- remote port in the range and local port outside it: this host is the **server**, `port` is the
-  local port
-- otherwise the lower port is used as the service port and `role="unknown"`
+- a socket with a backlog is the **server**, and `port` is its local port
+- any other socket is the **client**, and `port` is the remote port
 
-If the file cannot be read, the Linux default range `32768-60999` is used.
+This works for servers on any port, including ports inside the ephemeral range and ports the
+kernel picked (listening on port 0). The client's port is then zeroed in the kernel, before
+the flow is counted.
+
+The agent still accepts flows with both ports set and classifies them by the ephemeral port
+range (`--ephemeral-range-path`), reporting `role="unknown"` when the ports do not tell. The
+current kernel programs never produce such flows, so `unknown` does not appear in practice.
 
 ## Limits
 
-- **Flow table size.** The map holds `--max-flows` flows (65536 by default). When it is full the
+- **Flow table size.** The map holds `--max-flows` flows (65536 by default): one per local
+  address, peer address, service port and state, not one per connection. When it is full the
   least recently used flow is evicted, and its counts before eviction are kept in Prometheus. A
   flow that comes back is counted from zero again; it is never counted twice.
 - **Retransmits, not lost packets.** One lost packet can cause several retransmits, and a

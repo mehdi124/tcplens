@@ -18,7 +18,7 @@ line wins over the environment.
 | `--max-flows` | `65536` | Flows tracked per kernel map (1024 to 4194304). When a map is full the least recently used flow is evicted; raise it on nodes with very many concurrent peers |
 | `--rtt-sample-rate` | `8` | Sample the RTT of one received segment in N; `1` samples every segment, `0` disables RTT ([details](./features/rtt.md)) |
 | `--attach-mode` | `auto` | Kernel hook type: `auto` (BTF tracepoints, falling back to fentry), `tp_btf` or `fentry` |
-| `--ephemeral-range-path` | `/proc/sys/net/ipv4/ip_local_port_range` | File with the local ephemeral port range, used to tell clients from servers |
+| `--ephemeral-range-path` | `/proc/sys/net/ipv4/ip_local_port_range` | File with the local ephemeral port range; only a fallback, the kernel programs tell clients from servers |
 
 ### Labels and cardinality
 
