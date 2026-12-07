@@ -1,0 +1,53 @@
+name: Kernels
+
+# Loads and attaches every eBPF program, and runs the BPF tests, on each supported kernel
+# series. Each job boots the kernel in a VM with vimto (https://github.com/lmb/vimto) using the
+# kernel images that cilium/ebpf tests against (ghcr.io/cilium/ci-kernels).
+
+on:
+  schedule:
+    - cron: "17 3 * * *"
+  pull_request:
+    branches: [main]
+    paths:
+      - "bpf/**"
+      - "internal/bpf/**"
+      - ".github/workflows/kernels.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: kernels-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  bpf:
+    name: Linux ${{ matrix.kernel }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        # LTS series from the oldest supported one, and the latest stable release.
+        kernel: ["5.10", "5.15", "6.1", "6.6", "6.12", "stable"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Install vimto and QEMU
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq qemu-system-x86
+          sudo chmod 0666 /dev/kvm
+          CGO_ENABLED=0 go install lmb.io/vimto@latest
+      - name: BPF tests on Linux ${{ matrix.kernel }}
+        env:
+          TCPLENS_BPF_TESTS: "1"
+        # vimto runs the command as the calling user, so start it as root: loading BPF needs it.
+        run: |
+          go test -c -o bpf.test ./internal/bpf
+          sudo -E env "PATH=${PATH}" "$(go env GOPATH)/bin/vimto" \
+            -kernel "ghcr.io/cilium/ci-kernels:${{ matrix.kernel }}" -- ./bpf.test -test.v -test.count=1
