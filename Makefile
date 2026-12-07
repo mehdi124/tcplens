@@ -144,6 +144,7 @@ manifests: ## Copy the Grafana dashboard into the chart and render plain manifes
 	   echo "# kubectl apply -f deploy/manifests/tcplens.yaml"; \
 	   echo "---"; \
 	   echo "apiVersion: v1"; echo "kind: Namespace"; echo "metadata:"; echo "  name: tcplens"; \
+	   echo "  labels:"; echo "    pod-security.kubernetes.io/enforce: privileged"; \
 	   helm template tcplens $(CHART) --namespace tcplens; } > deploy/manifests/tcplens.yaml
 
 ##@ Local VM (macOS)
