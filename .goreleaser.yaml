@@ -1,0 +1,93 @@
+# Release configuration: binaries, archives, checksums, SBOMs, signatures and the changelog.
+# The container image and the Helm chart are published by .github/workflows/release.yml.
+# Try it locally: goreleaser release --snapshot --clean --skip=sign,sbom
+version: 2
+
+project_name: tcplens
+
+before:
+  hooks:
+    - go mod download
+
+builds:
+  - id: tcplens-agent
+    main: ./cmd/tcplens-agent
+    binary: tcplens-agent
+    env:
+      - CGO_ENABLED=0
+    goos: [linux]
+    goarch: [amd64, arm64]
+    flags: [-trimpath]
+    ldflags:
+      - -s -w
+      - -X github.com/mehdi124/tcplens/internal/version.Version=v{{ .Version }}
+      - -X github.com/mehdi124/tcplens/internal/version.Commit={{ .ShortCommit }}
+      - -X github.com/mehdi124/tcplens/internal/version.Date={{ .Date }}
+    mod_timestamp: "{{ .CommitTimestamp }}"
+
+archives:
+  - formats: [tar.gz]
+    name_template: "{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+    files:
+      - LICENSE
+      - README.md
+
+checksum:
+  name_template: checksums.txt
+
+sboms:
+  - artifacts: archive
+
+# Keyless signing with the GitHub Actions OIDC identity.
+signs:
+  - cmd: cosign
+    signature: "${artifact}.sig"
+    certificate: "${artifact}.pem"
+    args:
+      - sign-blob
+      - --yes
+      - --output-signature=${signature}
+      - --output-certificate=${certificate}
+      - ${artifact}
+    artifacts: checksum
+
+changelog:
+  use: git
+  sort: asc
+  groups:
+    - title: Features
+      regexp: '^feat(\(.+\))?!?:'
+      order: 0
+    - title: Bug fixes
+      regexp: '^fix(\(.+\))?!?:'
+      order: 1
+    - title: Performance
+      regexp: '^perf(\(.+\))?!?:'
+      order: 2
+    - title: Documentation
+      regexp: '^docs(\(.+\))?!?:'
+      order: 3
+    - title: Other changes
+      order: 999
+  filters:
+    exclude:
+      - '^test(\(.+\))?:'
+      - '^ci(\(.+\))?:'
+      - '^chore(\(.+\))?:'
+      - '^style(\(.+\))?:'
+
+release:
+  github:
+    owner: mehdi124
+    name: tcplens
+  prerelease: auto
+  footer: |
+    ## Install
+
+    ```bash
+    helm install tcplens oci://ghcr.io/mehdi124/charts/tcplens --version {{ .Version }} -n tcplens --create-namespace
+    ```
+
+    Image: `ghcr.io/mehdi124/tcplens:{{ .Tag }}` (linux/amd64, linux/arm64), signed with cosign.
+    Verify the checksums with
+    `cosign verify-blob --certificate checksums.txt.pem --signature checksums.txt.sig --certificate-identity-regexp 'https://github.com/mehdi124/tcplens/' --certificate-oidc-issuer https://token.actions.githubusercontent.com checksums.txt`.
