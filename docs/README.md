@@ -9,8 +9,11 @@
 | [Grafana dashboard](./grafana.md) | The panels, how to read them, alert rules |
 | [Security](./security.md) | Capabilities, RBAC, what is collected, verifying releases |
 | [Releasing](./releasing.md) | For maintainers: how a release is cut and published |
+| [Troubleshooting](./troubleshooting.md) | Start-up errors, missing or odd metrics, Prometheus and Grafana |
+| [Compatibility](./compatibility.md) | Kernels, distributions, Kubernetes, CNIs, what is tested |
+| [Performance](./performance.md) | Measured overhead of the agent |
+| [Development](./development.md) | Layout, building, every level of tests, benchmarks |
 | Architecture | How kernel hooks, BPF maps and the agent fit together *(coming soon)* |
 | Metrics reference | Every metric and label *(coming soon)* |
-| Troubleshooting | Kernel requirements, BTF, permissions *(coming soon)* |
 
 Every user-facing feature has its own page under [`features/`](./features/).

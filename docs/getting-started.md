@@ -107,20 +107,10 @@ sudo ./bin/tcplens-agent --collect-interval 1s --max-peers 20
 
 ## Overhead
 
-On a test host with 20% packet loss and constant traffic the agent used about 15 MB of resident
-memory. The kernel side only does work when a segment is retransmitted, so a healthy host pays
-almost nothing.
+At 10,000 new connections per second the agent used 0.1% of a core in user space and 25 MiB of
+memory; see [Performance](./performance.md).
 
 ## Troubleshooting
 
-| Error | Fix |
-| --- | --- |
-| `kernel BTF not found at /sys/kernel/btf/vmlinux` | Use a kernel built with `CONFIG_DEBUG_INFO_BTF=y` |
-| `operation not permitted` | Run as root or grant `CAP_BPF`, `CAP_PERFMON` and `CAP_SYS_RESOURCE` |
-| `listen on :9890: address already in use` | Pick another port with `--listen-address` |
-| `kernel does not support BPF tracing programs` | tcplens needs Linux 5.8+ with BTF |
-| `eBPF feature disabled: it could not be loaded on this kernel` (warning) | The other features keep working. The log line has the reason; please open an issue with it and `uname -r` |
-| `fentry needs BPF trampolines` | Only with `--attach-mode fentry`: the kernel has no fentry support. Use `auto` |
-| `connect to Kubernetes (use --kubernetes=false outside a cluster)` | The agent found `KUBERNETES_SERVICE_HOST` or `--kubeconfig` but cannot reach the API server. Fix the kubeconfig, or run with `--kubernetes=false` |
-| `pods on the host network cannot be identified` (warning) | No cgroup v2 at `--cgroup-root`; pods are found by IP address only. Mount the host's `/sys/fs/cgroup` or set `--cgroup-root` |
-| `load eBPF programs: ... verifier` | Please [open an issue](https://github.com/mehdi124/tcplens/issues) with the full error and `uname -r` |
+See [Troubleshooting](./troubleshooting.md) for every start-up error and what to do about it,
+and [Compatibility](./compatibility.md) for supported kernels and distributions.
