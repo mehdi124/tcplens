@@ -306,21 +306,10 @@ func (p *Programs) counts(name string) ([]flow.Count, error) {
 	if m == nil {
 		return nil, nil
 	}
-	var (
-		key    rawFlowKey
-		values []uint64
-		out    []flow.Count
-	)
-	iter := m.Iterate()
-	for iter.Next(&key, &values) {
-		if k, ok := decodeKey(key); ok {
-			out = append(out, flow.Count{Key: k, Value: sumPerCPU(values)})
-		}
-	}
-	if err := iter.Err(); err != nil {
-		return nil, fmt.Errorf("iterate %s map: %w", name, err)
-	}
-	return out, nil
+	return iterate(name, m, func(key rawFlowKey, values []uint64) (flow.Count, bool) {
+		k, ok := decodeKey(key)
+		return flow.Count{Key: k, Value: sumPerCPU(values)}, ok
+	})
 }
 
 // hists reads a per-CPU histogram map. A map of a feature that is not loaded reads as empty.
@@ -329,21 +318,40 @@ func (p *Programs) hists(name string) ([]flow.HistCount, error) {
 	if m == nil {
 		return nil, nil
 	}
-	var (
-		key    rawFlowKey
-		values []hist.Hist
-		out    []flow.HistCount
-	)
-	iter := m.Iterate()
-	for iter.Next(&key, &values) {
-		if k, ok := decodeKey(key); ok {
-			out = append(out, flow.HistCount{Key: k, Value: sumHists(values)})
+	return iterate(name, m, func(key rawFlowKey, values []hist.Hist) (flow.HistCount, bool) {
+		k, ok := decodeKey(key)
+		return flow.HistCount{Key: k, Value: sumHists(values)}, ok
+	})
+}
+
+// iterateAttempts bounds how often a map walk is restarted after the kernel aborted it.
+const iterateAttempts = 3
+
+// iterate reads every entry of a per-CPU map. The kernel aborts a walk when entries it has
+// not reached yet are deleted under it (LRU evictions on a busy host); the walk then starts
+// over, since a partial read would undercount.
+func iterate[V, T any](name string, m *ebpf.Map, conv func(rawFlowKey, []V) (T, bool)) ([]T, error) {
+	var err error
+	for range iterateAttempts {
+		var (
+			key    rawFlowKey
+			values []V
+			out    []T
+		)
+		iter := m.Iterate()
+		for iter.Next(&key, &values) {
+			if v, ok := conv(key, values); ok {
+				out = append(out, v)
+			}
+		}
+		if err = iter.Err(); err == nil {
+			return out, nil
+		}
+		if !errors.Is(err, ebpf.ErrIterationAborted) {
+			break
 		}
 	}
-	if err := iter.Err(); err != nil {
-		return nil, fmt.Errorf("iterate %s map: %w", name, err)
-	}
-	return out, nil
+	return nil, fmt.Errorf("iterate %s map: %w", name, err)
 }
 
 // Close detaches all programs and frees their maps.
