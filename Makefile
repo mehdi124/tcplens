@@ -76,6 +76,24 @@ test-bpf: ## Run eBPF tests against the running kernel (Linux, root)
 e2e-standalone: build ## Run the standalone end-to-end test against the running kernel (Linux, root)
 	sudo hack/e2e/standalone.sh $(BIN_DIR)/tcplens-agent
 
+##@ End-to-end tests
+
+E2E_CLUSTER        ?= tcplens-e2e
+E2E_AGENT_IMAGE    ?= $(IMAGE):e2e
+E2E_WORKLOAD_IMAGE ?= tcplens-e2e-workload:dev
+E2E_GOARCH         ?= $(shell docker version --format '{{.Server.Arch}}' 2>/dev/null || $(GO) env GOARCH)
+
+.PHONY: e2e-images
+e2e-images: ## Build the agent and traffic generator images for the e2e tests
+	$(MAKE) image TAG=e2e IMAGE=$(IMAGE)
+	CGO_ENABLED=0 GOOS=linux GOARCH=$(E2E_GOARCH) $(GO) build -o test/e2e/workload/workload ./test/e2e/workload
+	docker build -q -t $(E2E_WORKLOAD_IMAGE) test/e2e/workload
+
+.PHONY: e2e
+e2e: e2e-images ## Run the end-to-end tests on a new kind cluster (E2E_KEEP_CLUSTER=1 keeps it)
+	E2E_CLUSTER=$(E2E_CLUSTER) E2E_AGENT_IMAGE=$(E2E_AGENT_IMAGE) E2E_WORKLOAD_IMAGE=$(E2E_WORKLOAD_IMAGE) \
+		$(GO) test -tags e2e -count=1 -timeout 25m -v ./test/e2e/
+
 ##@ Docker (eBPF from macOS)
 
 .PHONY: docker-builder

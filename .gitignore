@@ -56,3 +56,6 @@ CLAUDE.md
 AGENTS.md
 .cursor/
 .aider*
+
+# e2e traffic generator binary
+/test/e2e/workload/workload
