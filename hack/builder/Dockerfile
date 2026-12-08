@@ -6,7 +6,7 @@ FROM ubuntu:24.04
 ENV DEBIAN_FRONTEND=noninteractive
 RUN apt-get update \
  && apt-get install -y --no-install-recommends \
-      clang llvm libbpf-dev linux-tools-generic iproute2 iperf3 make git ca-certificates curl \
+      clang llvm libbpf-dev linux-tools-generic iproute2 iptables iperf3 make git ca-certificates curl \
  && ln -sf "$(ls -d /usr/lib/linux-tools/*/bpftool | head -n1)" /usr/local/bin/bpftool \
  && rm -rf /var/lib/apt/lists/*
 COPY --from=go /usr/local/go /usr/local/go

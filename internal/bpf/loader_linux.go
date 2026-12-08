@@ -23,6 +23,7 @@ var (
 	_ = rawFlowKey(connectFlowKey{})
 	_ = rawFlowKey(rttFlowKey{})
 	_ = rawFlowKey(resetFlowKey{})
+	_ = rawFlowKey(dropFlowKey{})
 	_ = hist.Hist{Slots: connectHist{}.Slots, SumMicros: connectHist{}.SumUs}
 )
 
@@ -94,6 +95,17 @@ func allFeatures() []feature {
 					{program: "handle_receive_reset_fentry", target: "tcp_reset", attachType: "fentry"},
 				},
 			},
+		},
+		{
+			// tp_btf only: the reason argument needs Linux 5.17, and the function behind the
+			// tracepoint was renamed in 6.11. Older kernels reject the program and the feature
+			// is disabled.
+			name:     FeatureDrops,
+			spec:     loadDrop,
+			flowMaps: []string{"drops"},
+			attach: [][]hook{{
+				{program: "handle_kfree_skb", target: "skb:kfree_skb", attachType: "tp_btf"},
+			}},
 		},
 	}
 }
@@ -296,6 +308,9 @@ func (p *Programs) ConnectLatency() ([]flow.HistCount, error) { return p.hists("
 
 // Resets returns reset counters; Key.Tag is a flow.ResetDirection.
 func (p *Programs) Resets() ([]flow.Count, error) { return p.counts("resets") }
+
+// Drops returns dropped packet counters; Key.Tag is the kernel drop reason (see DropReasons).
+func (p *Programs) Drops() ([]flow.Count, error) { return p.counts("drops") }
 
 // RTT returns smoothed RTT histograms of established flows.
 func (p *Programs) RTT() ([]flow.HistCount, error) { return p.hists("rtt") }

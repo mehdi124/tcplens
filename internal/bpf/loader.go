@@ -71,6 +71,7 @@ const (
 	FeatureConnections = "connections"
 	FeatureRTT         = "rtt"
 	FeatureResets      = "resets"
+	FeatureDrops       = "drops"
 )
 
 var (

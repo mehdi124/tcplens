@@ -10,10 +10,12 @@ import (
 	"net/netip"
 	"os"
 	"os/exec"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/cilium/ebpf"
+	"github.com/cilium/ebpf/btf"
 
 	"github.com/mehdi124/tcplens/internal/flow"
 	"github.com/mehdi124/tcplens/internal/hist"
@@ -89,7 +91,7 @@ func load(t *testing.T, mode AttachMode) *Programs {
 			t.Errorf("Close: %v", err)
 		}
 	})
-	if f := p.Failures(); len(f) > 0 {
+	if f := unexpectedFailures(p, mode); len(f) > 0 {
 		t.Fatalf("Load(%s) failures: %v", mode, f)
 	}
 	for _, i := range p.Info() {
@@ -98,6 +100,30 @@ func load(t *testing.T, mode AttachMode) *Programs {
 		}
 	}
 	return p
+}
+
+// kernelHasDropReasons reports whether the kernel passes a drop reason to skb:kfree_skb
+// (Linux 5.17+), which the drops feature needs.
+var kernelHasDropReasons = sync.OnceValue(func() bool {
+	spec, err := btf.LoadKernelSpec()
+	if err != nil {
+		return false
+	}
+	var e *btf.Enum
+	return spec.TypeByName("skb_drop_reason", &e) == nil
+})
+
+// unexpectedFailures returns the load failures a kernel and attach mode should not have. The
+// drops feature has no fentry hook and needs Linux 5.17.
+func unexpectedFailures(p *Programs, mode AttachMode) []FeatureError {
+	var out []FeatureError
+	for _, f := range p.Failures() {
+		if f.Feature == FeatureDrops && (mode == AttachFentry || !kernelHasDropReasons()) {
+			continue
+		}
+		out = append(out, f)
+	}
+	return out
 }
 
 func TestBPFFentryFallbackAttachesEveryFeature(t *testing.T) {
@@ -121,17 +147,23 @@ func TestBPFLoadAndAttach(t *testing.T) {
 		}
 	})
 
-	if f := p.Failures(); len(f) > 0 {
+	if f := unexpectedFailures(p, AttachAuto); len(f) > 0 {
 		t.Errorf("Failures() = %v, want none", f)
 	}
 	hooks := map[string]string{}
 	for _, i := range p.Info() {
 		hooks[i.Hook] = i.AttachType
 	}
-	for _, want := range []string{
+	want := []string{
 		"tcp:tcp_retransmit_skb", "sock:inet_sock_set_state", "tcp:tcp_probe",
 		"tcp:tcp_send_reset", "tcp:tcp_receive_reset",
-	} {
+	}
+	if kernelHasDropReasons() {
+		want = append(want, "skb:kfree_skb")
+	} else if _, ok := hooks["skb:kfree_skb"]; ok {
+		t.Error("drops attached on a kernel without drop reasons")
+	}
+	for _, want := range want {
 		if hooks[want] != "tp_btf" {
 			t.Errorf("hook %s not attached as tp_btf: %v", want, hooks)
 		}

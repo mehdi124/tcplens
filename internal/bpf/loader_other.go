@@ -25,6 +25,9 @@ func (*Programs) Connections() ([]flow.Count, error) { return nil, ErrUnsupporte
 // Resets returns ErrUnsupportedOS.
 func (*Programs) Resets() ([]flow.Count, error) { return nil, ErrUnsupportedOS }
 
+// Drops returns ErrUnsupportedOS.
+func (*Programs) Drops() ([]flow.Count, error) { return nil, ErrUnsupportedOS }
+
 // RTT returns ErrUnsupportedOS.
 func (*Programs) RTT() ([]flow.HistCount, error) { return nil, ErrUnsupportedOS }
 
