@@ -12,6 +12,7 @@ import (
 	"os/signal"
 	"sync"
 	"syscall"
+	"time"
 
 	"github.com/mehdi124/tcplens/internal/bpf"
 	"github.com/mehdi124/tcplens/internal/cgroup"
@@ -20,6 +21,7 @@ import (
 	"github.com/mehdi124/tcplens/internal/flow"
 	"github.com/mehdi124/tcplens/internal/kube"
 	"github.com/mehdi124/tcplens/internal/metrics"
+	"github.com/mehdi124/tcplens/internal/otlp"
 	"github.com/mehdi124/tcplens/internal/server"
 	"github.com/mehdi124/tcplens/internal/version"
 )
@@ -120,6 +122,11 @@ func run(ctx context.Context, args []string, getenv func(string) string, stdout,
 	logger.Info("labeling flows", "mode", schema.Name(), "max_peers", cfg.MaxPeers, "idle_timeout", cfg.IdleTimeout.String())
 
 	m := metrics.New(info, kernel, schema)
+	if stop, err := startOTLP(ctx, cfg, getenv, info.Version, m, logger); err != nil {
+		return err
+	} else if stop != nil {
+		defer stop()
+	}
 	attached := progs.Info()
 	exported := make([]metrics.Program, 0, len(attached))
 	for _, p := range attached {
@@ -173,6 +180,44 @@ func run(ctx context.Context, args []string, getenv func(string) string, stdout,
 	wg.Wait()
 	logger.Info("shutting down")
 	return err
+}
+
+// startOTLP starts pushing metrics over OTLP if it is configured. The returned function pushes
+// the last values and stops; it is nil when export is off.
+func startOTLP(ctx context.Context, cfg config.Config, getenv func(string) string, agentVersion string,
+	m *metrics.Metrics, logger *slog.Logger,
+) (func(), error) {
+	oc := otlp.Config{
+		Endpoint:       cfg.OTLPEndpoint,
+		Protocol:       cfg.OTLPProtocol,
+		Insecure:       cfg.OTLPInsecure,
+		Headers:        cfg.OTLPHeaders,
+		Interval:       cfg.OTLPInterval,
+		ServiceVersion: agentVersion,
+		// The chart sets NODE_NAME from the pod's spec.nodeName.
+		Attributes: map[string]string{"k8s.node.name": getenv("NODE_NAME")},
+		Getenv:     getenv,
+		Logger:     logger,
+	}
+	if !oc.Enabled() {
+		return nil, nil
+	}
+	protocol, err := oc.ResolvedProtocol()
+	if err != nil {
+		return nil, err
+	}
+	exp, err := otlp.Start(ctx, oc, m.Registry())
+	if err != nil {
+		return nil, fmt.Errorf("start OTLP export: %w", err)
+	}
+	logger.Info("pushing metrics over OTLP", "protocol", protocol, "interval", cfg.OTLPInterval.String())
+	return func() {
+		sctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		if err := exp.Shutdown(sctx); err != nil {
+			logger.Warn("final OTLP export failed", "error", err)
+		}
+	}, nil
 }
 
 // startKube connects to the API server and starts watching pods, Services and nodes.

@@ -8,6 +8,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"net/netip"
 	"strings"
 	"sync"
@@ -180,6 +181,62 @@ func TestRunServesMetricsAndStopsOnCancel(t *testing.T) {
 		if !strings.Contains(logs, want) {
 			t.Errorf("logs missing %q: %s", want, logs)
 		}
+	}
+}
+
+// TestRunPushesOTLP runs the agent with an OTLP/HTTP endpoint and checks that its metrics arrive,
+// including the final push on shutdown.
+func TestRunPushesOTLP(t *testing.T) {
+	var mu sync.Mutex
+	var bodies [][]byte
+	collector := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		mu.Lock()
+		bodies = append(bodies, b)
+		mu.Unlock()
+	}))
+	defer collector.Close()
+
+	addr := freeAddr(t)
+	fake := &fakePrograms{}
+	ctx, cancel := context.WithCancel(context.Background())
+	var out bytes.Buffer
+	var errOut syncBuffer
+	done := make(chan error, 1)
+	go func() {
+		done <- run(ctx, []string{"--listen-address", addr, "--ephemeral-range-path", "/nonexistent",
+			"--otlp-endpoint", collector.URL, "--otlp-interval", "1h"},
+			func(k string) string { return map[string]string{"NODE_NAME": "node-a"}[k] }, &out, &errOut, fake.load)
+	}()
+	waitForReady(t, "http://"+addr)
+	cancel()
+	if err := <-done; err != nil {
+		t.Fatalf("run: %v", err)
+	}
+
+	mu.Lock()
+	defer mu.Unlock()
+	if len(bodies) == 0 {
+		t.Fatalf("nothing pushed over OTLP; logs: %s", errOut.String())
+	}
+	// The protobuf request carries metric names and attribute values as plain strings.
+	all := string(bytes.Join(bodies, nil))
+	for _, want := range []string{"tcplens_agent_build_info", "tcplens-agent", "node-a"} {
+		if !strings.Contains(all, want) {
+			t.Errorf("OTLP export missing %q", want)
+		}
+	}
+	if !strings.Contains(errOut.String(), "pushing metrics over OTLP") {
+		t.Errorf("logs missing the OTLP start line: %s", errOut.String())
+	}
+}
+
+func TestRunRejectsBadOTLPEndpoint(t *testing.T) {
+	fake := &fakePrograms{}
+	err := run(context.Background(), []string{"--listen-address", freeAddr(t), "--ephemeral-range-path", "/nonexistent",
+		"--otlp-endpoint", "ftp://collector"}, noEnv, io.Discard, io.Discard, fake.load)
+	if err == nil || !strings.Contains(err.Error(), "invalid OTLP endpoint") {
+		t.Errorf("error = %v, want invalid OTLP endpoint", err)
 	}
 }
 

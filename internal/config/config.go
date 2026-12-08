@@ -18,6 +18,7 @@ import (
 	"github.com/mehdi124/tcplens/internal/cgroup"
 	"github.com/mehdi124/tcplens/internal/collector"
 	"github.com/mehdi124/tcplens/internal/flow"
+	"github.com/mehdi124/tcplens/internal/otlp"
 )
 
 // EnvPrefix prefixes the environment variable of every flag.
@@ -30,6 +31,7 @@ const (
 	MaxMaxFlows        = 1 << 22
 	MaxRTTSampleRate   = 1 << 20
 	MaxMaxPeers        = 100_000
+	MinOTLPInterval    = time.Second
 )
 
 // Kubernetes modes.
@@ -56,15 +58,23 @@ type Config struct {
 	Kubeconfig         string
 	CgroupRoot         string
 	ShowVersion        bool
+
+	// OTLP export; off unless OTLPEndpoint or OTEL_EXPORTER_OTLP_ENDPOINT is set.
+	OTLPEndpoint string
+	OTLPProtocol string
+	OTLPInsecure bool
+	OTLPHeaders  map[string]string
+	OTLPInterval time.Duration
 }
 
 // Parse reads configuration from args and the environment (via getenv, usually os.Getenv).
 // Usage and parse errors are written to output. It returns flag.ErrHelp for -h/--help.
 func Parse(args []string, getenv func(string) string, output io.Writer) (Config, error) {
 	var (
-		cfg        Config
-		logLevel   string
-		attachMode string
+		cfg         Config
+		logLevel    string
+		attachMode  string
+		otlpHeaders string
 	)
 	fs := flag.NewFlagSet("tcplens-agent", flag.ContinueOnError)
 	fs.SetOutput(output)
@@ -89,6 +99,13 @@ func Parse(args []string, getenv func(string) string, output io.Writer) (Config,
 	fs.StringVar(&cfg.Kubeconfig, "kubeconfig", "", "kubeconfig file; empty uses the in-cluster service account")
 	fs.StringVar(&cfg.CgroupRoot, "cgroup-root", cgroup.DefaultRoot,
 		"mount point of the host cgroup v2 file system, used to find the pod of each socket")
+	fs.StringVar(&cfg.OTLPEndpoint, "otlp-endpoint", "",
+		"push metrics over OTLP to this collector (host:port or URL); empty uses OTEL_EXPORTER_OTLP_ENDPOINT, or disables export")
+	fs.StringVar(&cfg.OTLPProtocol, "otlp-protocol", "",
+		"OTLP protocol: grpc or http/protobuf; empty uses OTEL_EXPORTER_OTLP_PROTOCOL, or http/protobuf")
+	fs.BoolVar(&cfg.OTLPInsecure, "otlp-insecure", false, "send OTLP without TLS to a host:port endpoint")
+	fs.StringVar(&otlpHeaders, "otlp-headers", "", "headers sent with every OTLP export: key=value,key2=value2")
+	fs.DurationVar(&cfg.OTLPInterval, "otlp-interval", otlp.DefaultInterval, "how often metrics are pushed over OTLP")
 	fs.BoolVar(&cfg.ShowVersion, "version", false, "print version information and exit")
 	fs.Usage = func() {
 		_, _ = fmt.Fprintf(output, "Usage: tcplens-agent [flags]\n\n"+
@@ -110,6 +127,9 @@ func Parse(args []string, getenv func(string) string, output io.Writer) (Config,
 		return Config{}, err
 	}
 	cfg.AttachMode = mode
+	if cfg.OTLPHeaders, err = otlp.ParseHeaders(otlpHeaders); err != nil {
+		return Config{}, fmt.Errorf("invalid --otlp-headers: %w", err)
+	}
 	if err := cfg.LogLevel.UnmarshalText([]byte(logLevel)); err != nil {
 		return Config{}, fmt.Errorf("invalid log level %q: want debug, info, warn or error", logLevel)
 	}
@@ -189,6 +209,14 @@ func (c Config) Validate() error {
 	}
 	if c.EphemeralRangePath == "" {
 		errs = append(errs, errors.New("ephemeral range path must not be empty"))
+	}
+	switch c.OTLPProtocol {
+	case "", otlp.ProtocolGRPC, otlp.ProtocolHTTP:
+	default:
+		errs = append(errs, fmt.Errorf("invalid OTLP protocol %q: want %s or %s", c.OTLPProtocol, otlp.ProtocolGRPC, otlp.ProtocolHTTP))
+	}
+	if c.OTLPInterval < MinOTLPInterval {
+		errs = append(errs, fmt.Errorf("OTLP interval %s is below the minimum of %s", c.OTLPInterval, MinOTLPInterval))
 	}
 	return errors.Join(errs...)
 }

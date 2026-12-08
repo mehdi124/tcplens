@@ -5,6 +5,7 @@ import (
 	"flag"
 	"io"
 	"log/slog"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -32,8 +33,9 @@ func TestParseDefaults(t *testing.T) {
 		EphemeralRangePath: "/proc/sys/net/ipv4/ip_local_port_range",
 		Kubernetes:         "auto",
 		CgroupRoot:         "/sys/fs/cgroup",
+		OTLPInterval:       30 * time.Second,
 	}
-	if cfg != want {
+	if !reflect.DeepEqual(cfg, want) {
 		t.Errorf("defaults:\n got %+v\nwant %+v", cfg, want)
 	}
 }
@@ -59,6 +61,21 @@ func TestParseFlagsAndEnv(t *testing.T) {
 		cfg.CollectInterval != 2*time.Second || cfg.MaxFlows != 4096 || !cfg.EnablePprof ||
 		cfg.MetricsPath != "/m" || cfg.AttachMode != "fentry" || cfg.ShowVersion {
 		t.Errorf("unexpected config: %+v", cfg)
+	}
+}
+
+func TestParseOTLP(t *testing.T) {
+	cfg, err := Parse(
+		[]string{"--otlp-endpoint", "collector:4317", "--otlp-protocol=grpc", "--otlp-insecure"},
+		env(map[string]string{"TCPLENS_OTLP_HEADERS": "Authorization=Bearer x", "TCPLENS_OTLP_INTERVAL": "10s"}),
+		io.Discard,
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.OTLPEndpoint != "collector:4317" || cfg.OTLPProtocol != "grpc" || !cfg.OTLPInsecure ||
+		cfg.OTLPHeaders["Authorization"] != "Bearer x" || cfg.OTLPInterval != 10*time.Second {
+		t.Errorf("unexpected OTLP config: %+v", cfg)
 	}
 }
 
@@ -89,6 +106,9 @@ func TestParseErrors(t *testing.T) {
 		{"bad kubernetes mode", []string{"--kubernetes", "yes"}, nil, "invalid kubernetes mode"},
 		{"empty cgroup root", []string{"--cgroup-root", ""}, nil, "cgroup root must not be empty"},
 		{"empty ephemeral path", []string{"--ephemeral-range-path", ""}, nil, "must not be empty"},
+		{"bad otlp protocol", []string{"--otlp-protocol", "http/json"}, nil, "invalid OTLP protocol"},
+		{"otlp interval too short", []string{"--otlp-interval", "100ms"}, nil, "OTLP interval"},
+		{"bad otlp headers", nil, map[string]string{"TCPLENS_OTLP_HEADERS": "token"}, "invalid --otlp-headers"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
