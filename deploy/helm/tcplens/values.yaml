@@ -41,6 +41,22 @@ agent:
   # -- Extra environment variables.
   extraEnv: []
 
+otlp:
+  # -- Push metrics over OTLP to this OpenTelemetry collector (host:port or URL, for example
+  # http://otel-collector.observability:4318). Empty disables OTLP; /metrics is always served.
+  endpoint: ""
+  # -- OTLP protocol: grpc or http/protobuf.
+  protocol: http/protobuf
+  # -- Send without TLS to a host:port endpoint. URLs choose by their scheme.
+  insecure: false
+  # -- How often metrics are pushed.
+  interval: 30s
+  # -- Secret holding headers sent with every export, as key=value,key2=value2 (for example an
+  # authorization token). Set both name and key to use it.
+  headersSecret:
+    name: ""
+    key: ""
+
 serviceAccount:
   # -- Create a service account.
   create: true

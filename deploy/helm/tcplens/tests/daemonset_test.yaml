@@ -108,3 +108,59 @@ tests:
       agent: {attachMode: kprobe}
     asserts:
       - failedTemplate: {}
+
+  - it: sets NODE_NAME and no OTLP flags by default
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].env[0]
+          value:
+            name: NODE_NAME
+            valueFrom:
+              fieldRef:
+                fieldPath: spec.nodeName
+      - notMatchRegex:
+          path: spec.template.spec.containers[0].args[9]
+          pattern: ^--otlp
+      - lengthEqual:
+          path: spec.template.spec.containers[0].args
+          count: 10
+
+  - it: pushes metrics over OTLP when an endpoint is set
+    set:
+      otlp:
+        endpoint: otel-collector.observability:4317
+        protocol: grpc
+        insecure: true
+        interval: 1m
+        headersSecret:
+          name: otlp-auth
+          key: headers
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].args
+          content: --otlp-endpoint=otel-collector.observability:4317
+      - contains:
+          path: spec.template.spec.containers[0].args
+          content: --otlp-protocol=grpc
+      - contains:
+          path: spec.template.spec.containers[0].args
+          content: --otlp-interval=1m
+      - contains:
+          path: spec.template.spec.containers[0].args
+          content: --otlp-insecure
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: TCPLENS_OTLP_HEADERS
+            valueFrom:
+              secretKeyRef:
+                name: otlp-auth
+                key: headers
+
+  - it: rejects an unknown OTLP protocol
+    set:
+      otlp:
+        endpoint: c:4318
+        protocol: http/json
+    asserts:
+      - failedTemplate: {}

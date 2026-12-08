@@ -44,6 +44,21 @@
         "extraEnv": { "type": "array" }
       }
     },
+    "otlp": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "endpoint": { "type": "string" },
+        "protocol": { "enum": ["grpc", "http/protobuf"] },
+        "insecure": { "type": "boolean" },
+        "interval": { "$ref": "#/definitions/duration" },
+        "headersSecret": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": { "name": { "type": "string" }, "key": { "type": "string" } }
+        }
+      }
+    },
     "serviceAccount": {
       "type": "object",
       "additionalProperties": false,
