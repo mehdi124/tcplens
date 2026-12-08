@@ -28,6 +28,22 @@ func lbl(local, remote string, port uint16, role flow.Role, detail string) colle
 	}
 }
 
+func TestAddDrops(t *testing.T) {
+	m := newTestMetrics()
+	l := collector.Labels{Local: collector.Side{Addr: "10.0.0.1"}, Remote: collector.Side{Addr: "10.0.0.2"}, Detail: "no_socket"}
+	m.AddDrops(l, 3)
+	m.AddDrops(l, 1)
+
+	want := `
+# HELP tcplens_tcp_drops_total TCP packets the kernel dropped, by local and remote address and drop reason.
+# TYPE tcplens_tcp_drops_total counter
+tcplens_tcp_drops_total{local_addr="10.0.0.1",reason="no_socket",remote_addr="10.0.0.2"} 4
+`
+	if err := testutil.CollectAndCompare(m.Registry(), strings.NewReader(want), "tcplens_tcp_drops_total"); err != nil {
+		t.Error(err)
+	}
+}
+
 func TestAddRetransmits(t *testing.T) {
 	m := newTestMetrics()
 	l := lbl("10.0.0.1", "10.0.0.2", 443, flow.RoleClient, "ESTABLISHED")

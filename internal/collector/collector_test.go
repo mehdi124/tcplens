@@ -25,6 +25,7 @@ type fakeSource struct {
 	latency [][]flow.HistCount
 	rtt     [][]flow.HistCount
 	resets  [][]flow.Count
+	drops   [][]flow.Count
 	connErr error
 }
 
@@ -40,6 +41,15 @@ func (f *fakeSource) Connections() ([]flow.Count, error) {
 		return nil, f.connErr
 	}
 	return f.conns[f.current(len(f.conns))], nil
+}
+
+func (f *fakeSource) Drops() ([]flow.Count, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if len(f.drops) == 0 {
+		return nil, nil
+	}
+	return f.drops[f.current(len(f.drops))], nil
 }
 
 func (f *fakeSource) Resets() ([]flow.Count, error) {
@@ -98,6 +108,7 @@ type fakeSink struct {
 	latency  map[Labels]hist.Hist
 	rtt      map[Labels]hist.Hist
 	resets   map[Labels]uint64
+	drops    map[Labels]uint64
 }
 
 func newFakeSink() *fakeSink {
@@ -108,6 +119,7 @@ func newFakeSink() *fakeSink {
 		latency: map[Labels]hist.Hist{},
 		rtt:     map[Labels]hist.Hist{},
 		resets:  map[Labels]uint64{},
+		drops:   map[Labels]uint64{},
 	}
 }
 
@@ -121,6 +133,12 @@ func (s *fakeSink) AddConnectionsClosed(l Labels, d uint64) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.closed[l] += d
+}
+
+func (s *fakeSink) AddDrops(l Labels, d uint64) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.drops[l] += d
 }
 
 func (s *fakeSink) AddResets(l Labels, d uint64) {
@@ -424,6 +442,47 @@ func TestCollectRTT(t *testing.T) {
 	want := lbl("10.0.0.1", "10.0.0.2", 443, flow.RoleClient, "")
 	if got := sink.rtt[want]; got.Count() != 3 || got.SumMicros != 62_000 {
 		t.Errorf("rtt = %+v, want 3 values summing to 62000us", got)
+	}
+}
+
+func TestCollectDrops(t *testing.T) {
+	// Two flows that differ only in the cgroup share labels; ports and role are not labels.
+	a := flow.Key{Local: client, Remote: server, Tag: 3}
+	b := flow.Key{Local: client, Remote: server, Tag: 3, Cgroup: 7}
+	other := flow.Key{Local: client, Remote: server, Tag: 255}
+	src := &fakeSource{
+		results: [][]flow.Count{nil},
+		drops:   [][]flow.Count{{{Key: a, Value: 2}}, {{Key: a, Value: 5}, {Key: b, Value: 1}, {Key: other, Value: 4}}},
+	}
+	sink := newFakeSink()
+	names := map[uint8]string{3: "no_socket", 255: "other"}
+	c := New(src, sink, Config{Logger: quietLog, DropReason: func(tag uint8) string { return names[tag] }})
+	for i := 0; i < 2; i++ {
+		if err := c.Collect(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	side := func(addr string) Side { return Side{Addr: addr} }
+	noSocket := Labels{Local: side("10.0.0.1"), Remote: side("10.0.0.2"), Detail: "no_socket"}
+	otherL := Labels{Local: side("10.0.0.1"), Remote: side("10.0.0.2"), Detail: "other"}
+	if sink.drops[noSocket] != 6 || sink.drops[otherL] != 4 || len(sink.drops) != 2 {
+		t.Errorf("drops = %v, want no_socket 6 and other 4", sink.drops)
+	}
+}
+
+func TestCollectDropsDefaultReasonName(t *testing.T) {
+	src := &fakeSource{
+		results: [][]flow.Count{nil},
+		drops:   [][]flow.Count{{{Key: flow.Key{Local: client, Remote: server, Tag: 9}, Value: 1}}},
+	}
+	sink := newFakeSink()
+	if err := New(src, sink, Config{Logger: quietLog}).Collect(); err != nil {
+		t.Fatal(err)
+	}
+	for l := range sink.drops {
+		if l.Detail != "reason_9" {
+			t.Errorf("reason = %q, want reason_9", l.Detail)
+		}
 	}
 }
 

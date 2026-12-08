@@ -29,7 +29,7 @@ func TestReferenceListsEveryMetric(t *testing.T) {
 	}
 	for _, name := range []string{
 		"tcplens_tcp_retransmits_total", "tcplens_tcp_rtt_seconds", "tcplens_tcp_connect_duration_seconds",
-		"tcplens_tcp_resets_total", "tcplens_tcp_connections_opened_total", "tcplens_tcp_connections_closed_total",
+		"tcplens_tcp_resets_total", "tcplens_tcp_drops_total", "tcplens_tcp_connections_opened_total", "tcplens_tcp_connections_closed_total",
 		"tcplens_agent_build_info", "tcplens_agent_bpf_program_info", "tcplens_agent_collect_errors_total",
 		"tcplens_agent_collect_duration_seconds",
 	} {

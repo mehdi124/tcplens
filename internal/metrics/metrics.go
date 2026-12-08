@@ -33,6 +33,7 @@ type Metrics struct {
 	connectDuration *flowVec[hist.Hist]
 	rtt             *flowVec[hist.Hist]
 	resets          *flowVec[uint64]
+	drops           *flowVec[uint64]
 	collectErrors   prometheus.Counter
 	collectDuration prometheus.Histogram
 	programInfo     *prometheus.GaugeVec
@@ -62,6 +63,9 @@ func New(info version.Info, kernel string, schema Schema) *Metrics {
 		resets: newCounterVec(name("resets_total"),
 			"TCP resets sent or received, by "+side+", service port, local role and direction.",
 			flowLabels{schema: schema, role: true, detail: "direction"}),
+		drops: newCounterVec(name("drops_total"),
+			"TCP packets the kernel dropped, by "+side+" and drop reason.",
+			flowLabels{schema: schema, noPort: true, detail: "reason"}),
 		rtt: newHistVec(name("rtt_seconds"),
 			"Smoothed round-trip time of established TCP connections, sampled on received segments, "+
 				"by "+side+", service port and local role.", flow),
@@ -95,7 +99,7 @@ func New(info version.Info, kernel string, schema Schema) *Metrics {
 	buildInfo.WithLabelValues(info.Version, info.Commit, info.GoVersion, info.Platform, kernel).Set(1)
 
 	m.registry.MustRegister(
-		m.retransmits, m.opened, m.closed, m.connectDuration, m.rtt, m.resets, m.collectErrors, m.collectDuration, m.programInfo, buildInfo,
+		m.retransmits, m.opened, m.closed, m.connectDuration, m.rtt, m.resets, m.drops, m.collectErrors, m.collectDuration, m.programInfo, buildInfo,
 		collectors.NewGoCollector(),
 		collectors.NewProcessCollector(collectors.ProcessCollectorOpts{}),
 	)
@@ -135,13 +139,16 @@ func (m *Metrics) ObserveConnectLatency(l collector.Labels, delta hist.Hist) {
 // AddResets implements collector.Sink.
 func (m *Metrics) AddResets(l collector.Labels, delta uint64) { m.resets.add(l, delta) }
 
+// AddDrops implements collector.Sink.
+func (m *Metrics) AddDrops(l collector.Labels, delta uint64) { m.drops.add(l, delta) }
+
 // ObserveRTT implements collector.Sink.
 func (m *Metrics) ObserveRTT(l collector.Labels, delta hist.Hist) { m.rtt.add(l, delta) }
 
 // Expire implements collector.Sink.
 func (m *Metrics) Expire(before time.Time) {
 	for _, v := range []interface{ expire(time.Time) }{
-		m.retransmits, m.opened, m.closed, m.connectDuration, m.rtt, m.resets,
+		m.retransmits, m.opened, m.closed, m.connectDuration, m.rtt, m.resets, m.drops,
 	} {
 		v.expire(before)
 	}

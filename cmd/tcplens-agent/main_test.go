@@ -54,6 +54,7 @@ func (f *fakePrograms) Connections() ([]flow.Count, error)        { return nil, 
 func (f *fakePrograms) ConnectLatency() ([]flow.HistCount, error) { return nil, nil }
 func (f *fakePrograms) RTT() ([]flow.HistCount, error)            { return nil, nil }
 func (f *fakePrograms) Resets() ([]flow.Count, error)             { return nil, nil }
+func (f *fakePrograms) Drops() ([]flow.Count, error)              { return nil, nil }
 func (f *fakePrograms) Failures() []bpf.FeatureError {
 	return []bpf.FeatureError{{Feature: "rtt", Err: errors.New("no BTF for tcp_probe")}}
 }

@@ -59,6 +59,7 @@ var (
 // flowLabels lists the label names of a flow metric.
 type flowLabels struct {
 	schema Schema
+	noPort bool   // omit the port label
 	role   bool   // export the role label
 	detail string // name of the Labels.Detail label, or ""
 }
@@ -71,7 +72,9 @@ func (f flowLabels) names() []string {
 	for _, l := range f.schema.remote {
 		out = append(out, l.name)
 	}
-	out = append(out, "port")
+	if !f.noPort {
+		out = append(out, "port")
+	}
 	if f.role {
 		out = append(out, "role")
 	}
@@ -89,7 +92,9 @@ func (f flowLabels) values(l collector.Labels) []string {
 	for _, s := range f.schema.remote {
 		out = append(out, s.value(l.Remote))
 	}
-	out = append(out, strconv.Itoa(int(l.Port)))
+	if !f.noPort {
+		out = append(out, strconv.Itoa(int(l.Port)))
+	}
 	if f.role {
 		out = append(out, string(l.Role))
 	}

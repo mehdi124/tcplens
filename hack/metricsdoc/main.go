@@ -56,6 +56,7 @@ func gather(schema metrics.Schema) ([]family, error) {
 	m.AddConnectionsOpened(l, 1)
 	m.AddConnectionsClosed(l, 1)
 	m.AddResets(l, 1)
+	m.AddDrops(l, 1)
 	m.ObserveConnectLatency(l, hist.Hist{})
 	m.ObserveRTT(l, hist.Hist{})
 	m.ObserveCollect(time.Millisecond, nil)
@@ -137,6 +138,7 @@ func Render() ([]byte, error) {
 	p("| `result` | %s | Outcome of `connect()` |\n", connectResults())
 	p("| `direction` | %s | Whether the local socket sent or received the reset |\n",
 		values(flow.ResetSent, flow.ResetReceived))
+	p("| `reason` | the kernel's `enum skb_drop_reason` names, lowercased without the `SKB_DROP_REASON_` prefix (`no_socket`, `tcp_csum`, `netfilter_drop`, ...); `other` above 254 | Why the kernel dropped the packet, see [drops](./features/drops.md) |\n")
 	p("| `remote_kind` | %s, or a custom controller kind, lowercased | What the peer is, see [Kubernetes labels](./features/kubernetes-labels.md#remote_kind) |\n",
 		values(kube.KindDeployment, kube.KindStatefulSet, kube.KindDaemonSet, kube.KindReplicaSet,
 			kube.KindJob, kube.KindCronJob, kube.KindStaticPod, kube.KindPod, kube.KindService,

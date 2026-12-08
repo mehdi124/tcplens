@@ -18,6 +18,7 @@ the [flow labels](#flow-labels) of both ends plus the labels listed here.
 | `tcplens_tcp_connect_duration_seconds` | histogram | flow labels, `port`, `result` | Time from connect() to the end of the TCP handshake, by local pod and remote workload, remote port and result. |
 | `tcplens_tcp_connections_closed_total` | counter | flow labels, `port`, `role` | Established TCP connections that ended, by local pod and remote workload, service port and local role. |
 | `tcplens_tcp_connections_opened_total` | counter | flow labels, `port`, `role` | TCP connections that completed the handshake, by local pod and remote workload, service port and local role. |
+| `tcplens_tcp_drops_total` | counter | flow labels, `reason` | TCP packets the kernel dropped, by local pod and remote workload and drop reason. |
 | `tcplens_tcp_resets_total` | counter | flow labels, `direction`, `port`, `role` | TCP resets sent or received, by local pod and remote workload, service port, local role and direction. |
 | `tcplens_tcp_retransmits_total` | counter | flow labels, `port`, `role`, `state` | TCP segments retransmitted, by local pod and remote workload, service port, local role and TCP state. |
 | `tcplens_tcp_rtt_seconds` | histogram | flow labels, `port`, `role` | Smoothed round-trip time of established TCP connections, sampled on received segments, by local pod and remote workload, service port and local role. |
@@ -44,6 +45,7 @@ found. Each local side gets at most `--max-peers` remote peers; the rest are cou
 | `state` | `ESTABLISHED`, `SYN_SENT`, `SYN_RECV`, `FIN_WAIT1`, `FIN_WAIT2`, `TIME_WAIT`, `CLOSE`, `CLOSE_WAIT`, `LAST_ACK`, `LISTEN`, `CLOSING`, `NEW_SYN_RECV` | TCP state of the socket when the segment was retransmitted |
 | `result` | `ok`, `refused`, `timeout`, `unreachable`, `canceled`, `error` | Outcome of `connect()` |
 | `direction` | `sent`, `received` | Whether the local socket sent or received the reset |
+| `reason` | the kernel's `enum skb_drop_reason` names, lowercased without the `SKB_DROP_REASON_` prefix (`no_socket`, `tcp_csum`, `netfilter_drop`, ...); `other` above 254 | Why the kernel dropped the packet, see [drops](./features/drops.md) |
 | `remote_kind` | `deployment`, `statefulset`, `daemonset`, `replicaset`, `job`, `cronjob`, `static`, `pod`, `service`, `node`, `loopback`, `external`, `other`, or a custom controller kind, lowercased | What the peer is, see [Kubernetes labels](./features/kubernetes-labels.md#remote_kind) |
 | `local_workload` | a workload name, or `host` | `host` for sockets outside pods, such as the kubelet's |
 | `remote_workload` | a workload, Service or node name, an IP address, `localhost` or `other` | Name of the peer |

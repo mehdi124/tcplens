@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"strconv"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -43,6 +44,9 @@ type Source interface {
 	RTT() ([]flow.HistCount, error)
 	// Resets returns counters whose Key.Tag is a flow.ResetDirection.
 	Resets() ([]flow.Count, error)
+	// Drops returns counters of dropped packets whose Key.Tag is a kernel drop reason. Both
+	// ports are 0.
+	Drops() ([]flow.Count, error)
 }
 
 // Side is one end of a flow as label values. Standalone mode only uses Addr; Kubernetes mode
@@ -64,7 +68,8 @@ type Labels struct {
 	Port uint16
 	Role flow.Role
 	// Detail is the metric-specific label: the TCP state of a retransmit, the result of a
-	// connect or the direction of a reset. It is empty for the other metrics.
+	// connect, the direction of a reset or the reason of a drop. It is empty for the other
+	// metrics.
 	Detail string
 }
 
@@ -96,6 +101,8 @@ type Sink interface {
 	ObserveConnectLatency(labels Labels, delta hist.Hist)
 	ObserveRTT(labels Labels, delta hist.Hist)
 	AddResets(labels Labels, delta uint64)
+	// AddDrops receives labels without Port and Role.
+	AddDrops(labels Labels, delta uint64)
 	ObserveCollect(duration time.Duration, err error)
 	// Expire drops series not updated since before.
 	Expire(before time.Time)
@@ -115,6 +122,8 @@ type Config struct {
 	// IdleTimeout is how long series and peer slots are kept without traffic. Defaults to
 	// DefaultIdleTimeout.
 	IdleTimeout time.Duration
+	// DropReason names the drop reason of a drops counter. Defaults to "reason_<n>".
+	DropReason func(tag uint8) string
 	// Logger for collection errors. Defaults to slog.Default().
 	Logger *slog.Logger
 }
@@ -134,6 +143,7 @@ type Collector struct {
 	connectLatency histDeltas
 	rtt            histDeltas
 	resets         counterDeltas
+	drops          counterDeltas
 	ready          atomic.Bool
 }
 
@@ -150,6 +160,9 @@ func New(src Source, sink Sink, cfg Config) *Collector {
 	}
 	if cfg.IdleTimeout <= 0 {
 		cfg.IdleTimeout = DefaultIdleTimeout
+	}
+	if cfg.DropReason == nil {
+		cfg.DropReason = func(tag uint8) string { return "reason_" + strconv.Itoa(int(tag)) }
 	}
 	if cfg.Logger == nil {
 		cfg.Logger = slog.Default()
@@ -234,6 +247,15 @@ func (c *Collector) Collect() error {
 		emitCounts(c.resets.update(counts), func(k flow.Key) (Labels, bool) {
 			return c.labels(k, flow.ResetDirection(k.Tag).String()), true
 		}, c.sink.AddResets)
+	}
+
+	if counts, err := c.src.Drops(); err != nil {
+		errs = append(errs, fmt.Errorf("drops: %w", err))
+	} else {
+		emitCounts(c.drops.update(counts), func(k flow.Key) (Labels, bool) {
+			local, remote := c.sides(k)
+			return Labels{Local: local, Remote: remote, Detail: c.cfg.DropReason(k.Tag)}, true
+		}, c.sink.AddDrops)
 	}
 
 	idleSince := start.Add(-c.cfg.IdleTimeout)

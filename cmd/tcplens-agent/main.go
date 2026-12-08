@@ -138,6 +138,7 @@ func run(ctx context.Context, args []string, getenv func(string) string, stdout,
 		Resolver:    resolver,
 		MaxPeers:    int(cfg.MaxPeers),
 		IdleTimeout: cfg.IdleTimeout,
+		DropReason:  bpf.DropReasons(),
 		Logger:      logger,
 	})
 	srv := server.New(server.Config{
