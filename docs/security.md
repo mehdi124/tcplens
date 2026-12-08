@@ -10,7 +10,8 @@ can access, what it collects and how to verify what you run. To report a vulnera
   tracepoints. They cannot drop, modify or redirect packets, and they do not touch application
   memory.
 - **No payloads.** Only connection metadata leaves the kernel: addresses, ports, the cgroup id
-  of the socket, TCP state and counters. Not one byte of data sent over a connection is read.
+  of the socket, TCP state and counters. Not one byte of data sent over a connection is read;
+  for dropped packets without a socket, only the IP header is read.
 - **Not privileged.** Three capabilities, read-only root file system, RuntimeDefault seccomp,
   no host network, no host PID namespace.
 - **Read-only Kubernetes access.** `get`, `list` and `watch` on pods, Services and nodes. No
@@ -69,7 +70,7 @@ Kernel maps hold one entry per flow, keyed by:
 
 - local and remote IP address and port
 - cgroup id of the socket
-- a flow tag (TCP state, connect result or reset direction)
+- a flow tag (TCP state, connect result, reset direction or drop reason)
 
 and valued by counters and log2 histogram buckets. The agent turns them into the metrics on the
 [feature pages](./features/), labeled in Kubernetes mode by namespace, pod, workload, peer and

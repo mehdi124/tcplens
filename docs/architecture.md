@@ -43,6 +43,7 @@ with clang and [bpf2go](https://github.com/cilium/ebpf/tree/main/cmd/bpf2go) and
 | `rtt.bpf.c` | `tcp:tcp_probe` (`tcp_rcv_established`) | `rtt` | log2 histogram of `srtt` |
 | `connect.bpf.c` | `sock:inet_sock_set_state` (`tcp_set_state`) | `connect_start`, `connect_latency`, `connections` | start time, log2 histogram, open/close counters |
 | `reset.bpf.c` | `tcp:tcp_send_reset`, `tcp:tcp_receive_reset` (`tcp_send_active_reset`, `tcp_reset`) | `resets` | counter |
+| `drop.bpf.c` | `skb:kfree_skb` (none; Linux 5.17+) | `drops` | counter, tagged with the kernel drop reason |
 
 **Attaching.** Every program first attaches to its tracepoint as a BTF-enabled raw tracepoint
 (`tp_btf`): tracepoints are a stable kernel interface, and `tp_btf` needs neither tracefs nor the
@@ -55,7 +56,7 @@ runs on every kernel from 5.8 that ships BTF, whatever the struct layouts.
 
 **Flow key.** Every map is keyed by the same `struct flow_key`
 ([`bpf/common.h`](../bpf/common.h)): local and remote address (IPv4 or IPv6), local and remote
-port, a per-map tag (TCP state, connect result, open/close event or reset direction) and the
+port, a per-map tag (TCP state, connect result, open/close event, reset direction or drop reason) and the
 socket's cgroup v2 id.
 
 - **One entry per service, not per connection.** A client's local port is ephemeral, new for
@@ -150,7 +151,8 @@ See [security](./security.md) for the full model.
 
 ## What tcplens does not do
 
-- **No payloads.** Programs read socket fields and TCP state, never packet data.
+- **No payloads.** Programs read socket fields and TCP state; for dropped packets without a
+  socket, the IP header. Never packet data.
 - **No per-connection or per-packet events.** There is no ring buffer to user space; everything
   is aggregated in the kernel. tcplens cannot list individual connections; tools that capture
   flow logs do that.

@@ -42,6 +42,7 @@ tcplens answers it from the kernel, continuously, for every pod:
 | [`tcplens_tcp_connect_duration_seconds`](docs/features/connect-latency.md) | Is connection setup slow, refused or timing out? |
 | [`tcplens_tcp_resets_total`](docs/features/resets.md) | Who is resetting connections? |
 | [`tcplens_tcp_connections_opened_total` / `_closed_total`](docs/features/connections.md) | Is a client opening a new connection for every request? |
+| [`tcplens_tcp_drops_total`](docs/features/drops.md) | Which packets does the kernel drop, and why: firewall, full backlog, closed port? |
 
 Every series names both ends by pod and workload, so queries read like your architecture
 ([all metrics and labels](docs/metrics.md)):
@@ -144,7 +145,7 @@ tcplens is deliberately narrow: TCP health metrics per workload, in Prometheus, 
 
 | | Scope | Needs | Reach for it when |
 | --- | --- | --- | --- |
-| **tcplens** | TCP retransmits, RTT, connect latency, resets, churn as Prometheus metrics per workload pair | One DaemonSet, any CNI, kernel 5.8+ with BTF | You want always-on network health signals next to your existing Prometheus metrics and alerts |
+| **tcplens** | TCP retransmits, RTT, connect latency, resets, drop reasons, churn as Prometheus metrics per workload pair | One DaemonSet, any CNI, kernel 5.8+ with BTF | You want always-on network health signals next to your existing Prometheus metrics and alerts |
 | `tcpdump` / Wireshark | Every packet, on one interface | Shell access to the node or pod | You need to see the packets of one specific problem |
 | [Cilium Hubble](https://github.com/cilium/hubble) | Flow logs and L3–L7 visibility, network policy verdicts | Cilium as the CNI | You run Cilium and want flow logs and policy visibility |
 | [Pixie](https://github.com/pixie-io/pixie) | Full-stack observability: L7 protocol tracing, profiling, in-cluster queries | Its own platform and in-cluster storage | You want request-level tracing without instrumentation |
@@ -171,7 +172,7 @@ capture or flow log tells you *why*.
 - [x] End-to-end tests with injected packet loss and delay, nightly kernel matrix
 - [ ] v0.1.0 release
 - [ ] DNS latency
-- [ ] Drop reasons from `skb:kfree_skb` (`tcp_drops_total{reason}`)
+- [x] Drop reasons from `skb:kfree_skb` (`tcp_drops_total{reason}`, Linux 5.17+)
 - [ ] OTLP metrics export
 - [ ] `kubectl tcplens top`: a live per-pod view
 - [ ] Kernels without built-in BTF (BTFHub)

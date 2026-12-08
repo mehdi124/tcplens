@@ -9,6 +9,7 @@ tcplens needs **Linux 5.8 or newer with BTF** (`/sys/kernel/btf/vmlinux`), on x8
 | `CAP_BPF`, `CAP_PERFMON` | 5.8 | Running without `CAP_SYS_ADMIN` |
 | BTF-typed tracepoints (`tp_btf`) | 5.5 | Every program; fentry is the fallback (`--attach-mode`) |
 | `tcp_probe`, `tcp_retransmit_skb`, `tcp_send_reset`, `tcp_receive_reset`, `inet_sock_set_state` tracepoints | 4.15–4.16 | The metrics |
+| Drop reason in the `kfree_skb` tracepoint | 5.17 | [TCP drops](./features/drops.md); disabled with a warning on older kernels |
 | cgroup v2 socket ids (`sk_cgrp_data`) | 4.5 | Matching sockets to pods; both the 5.15+ and the older layout are handled |
 | Memory cgroup accounting of BPF maps | 5.11 | Before 5.11 the agent raises `RLIMIT_MEMLOCK`, which needs `CAP_SYS_RESOURCE` |
 
