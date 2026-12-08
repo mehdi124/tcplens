@@ -1,0 +1,6 @@
+# Artifact Hub repository metadata. The release workflow publishes it next to index.yaml on the
+# gh-pages branch (https://mehdi124.github.io/tcplens/artifacthub-repo.yml).
+#
+# After adding the repository on https://artifacthub.io, paste the repository ID it shows below
+# and release again (or copy this file to gh-pages by hand) to get the Verified Publisher badge.
+# repositoryID: 00000000-0000-0000-0000-000000000000

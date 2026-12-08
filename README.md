@@ -1,5 +1,7 @@
 <div align="center">
 
+<img src="docs/assets/logo.svg" alt="" width="96" height="96">
+
 # tcplens
 
 **eBPF-powered TCP latency and retransmit metrics for every Kubernetes pod — no sidecars, no tcpdump.**

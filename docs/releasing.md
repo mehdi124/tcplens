@@ -23,6 +23,26 @@ Tags with a suffix (`v0.2.0-rc.1`) are marked as pre-releases.
 2. **Package visibility**: after the first release, make the `tcplens` image and the
    `charts/tcplens` package public under the owner's Packages settings, and link them to this
    repository.
+3. **Repository page**: add the description and topics, and upload
+   [`docs/assets/social-preview.png`](./assets/social-preview.png) under Settings → General →
+   Social preview (it is generated from `social-preview.svg`; the upload has no API):
+
+   ```bash
+   gh repo edit --description "eBPF-powered TCP latency and retransmit metrics for every Kubernetes pod" \
+     --homepage "https://github.com/mehdi124/tcplens#readme" \
+     --add-topic ebpf,kubernetes,prometheus,grafana,tcp,networking,observability,monitoring,golang,helm-chart
+   ```
+
+4. **Artifact Hub**: once the chart repository is live, add it on
+   [artifacthub.io](https://artifacthub.io) (Control Panel → Add repository → Helm charts, URL
+   `https://mehdi124.github.io/tcplens`). Paste the repository ID it shows into
+   [`deploy/helm/artifacthub-repo.yml`](../deploy/helm/artifacthub-repo.yml) as
+   `repositoryID: <id>`; the next release publishes that file next to `index.yaml`, which earns
+   the Verified Publisher badge. Then add the Artifact Hub badge to the README.
+
+Chart metadata for Artifact Hub (category, image, links) is in the `artifacthub.io/*`
+annotations of `Chart.yaml`; the release workflow sets the image tag to the released version and
+marks suffixed tags as pre-releases.
 
 ## Cutting a release
 

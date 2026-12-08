@@ -97,6 +97,11 @@ jobs:
         run: |
           version="${GITHUB_REF_NAME#v}"
           sed -i "s/^version: .*/version: ${version}/; s/^appVersion: .*/appVersion: \"${version}\"/" deploy/helm/tcplens/Chart.yaml
+          # Artifact Hub: the image of this release, and pre-release tags marked as such.
+          sed -i -E "s|(image: ghcr.io/[^:]+/tcplens:)v[^[:space:]]+|\1v${version}|" deploy/helm/tcplens/Chart.yaml
+          if [[ "${version}" == *-* ]]; then
+            sed -i "s/^annotations:$/annotations:\n  artifacthub.io\/prerelease: \"true\"/" deploy/helm/tcplens/Chart.yaml
+          fi
           cat deploy/helm/tcplens/Chart.yaml
       - name: Package
         run: helm package deploy/helm/tcplens --destination dist-chart
@@ -128,5 +133,10 @@ jobs:
             --url "https://github.com/${GITHUB_REPOSITORY}/releases/download/${GITHUB_REF_NAME}"
           cp dist-chart/index.yaml pages/index.yaml
           git -C pages add index.yaml
+          # Artifact Hub reads this next to index.yaml once the repository ID is filled in.
+          if grep -q '^repositoryID:' deploy/helm/artifacthub-repo.yml; then
+            cp deploy/helm/artifacthub-repo.yml pages/artifacthub-repo.yml
+            git -C pages add artifacthub-repo.yml
+          fi
           git -C pages commit -m "chore: publish chart ${GITHUB_REF_NAME#v}"
           git -C pages push origin gh-pages
