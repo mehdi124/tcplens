@@ -64,6 +64,10 @@ test: ## Run unit tests with the race detector
 cover: test ## Open the unit test coverage report
 	$(GO) tool cover -html=coverage.out
 
+.PHONY: docs
+docs: ## Generate docs/metrics.md from the agent's metric definitions
+	$(GO) run ./hack/metricsdoc -o docs/metrics.md
+
 .PHONY: generate
 generate: ## Generate Go bindings for eBPF programs (needs clang)
 	$(GO) generate ./...

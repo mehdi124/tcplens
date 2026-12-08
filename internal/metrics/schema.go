@@ -22,6 +22,17 @@ type Schema struct {
 // Name returns the schema name, "standalone" or "kubernetes".
 func (s Schema) Name() string { return s.name }
 
+// Labels returns the names of the labels describing the local and the remote end of a flow.
+func (s Schema) Labels() (local, remote []string) {
+	for _, l := range s.local {
+		local = append(local, l.name)
+	}
+	for _, l := range s.remote {
+		remote = append(remote, l.name)
+	}
+	return local, remote
+}
+
 func addr(s collector.Side) string      { return s.Addr }
 func namespace(s collector.Side) string { return s.Namespace }
 func pod(s collector.Side) string       { return s.Pod }

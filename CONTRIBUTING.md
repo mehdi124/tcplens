@@ -25,6 +25,7 @@ make lint        # golangci-lint
 make test        # unit tests with the race detector
 make build       # build bin/tcplens-agent
 make generate    # regenerate Go bindings for eBPF programs (Linux, clang)
+make docs        # regenerate docs/metrics.md after changing a metric
 ```
 
 ## Pull requests

@@ -39,6 +39,14 @@ under `bpf/`, regenerate them on Linux with clang and llvm:
 make generate
 ```
 
+The [metrics reference](./metrics.md) is generated from the metric definitions in
+`internal/metrics`. After adding or changing a metric or label, regenerate it; a unit test fails
+while it is out of date:
+
+```bash
+make docs
+```
+
 On macOS, run Linux-only targets in a privileged container (`make docker-builder` once, then
 the `docker-*` targets) or in a Lima VM (`make dev-vm`, `make dev-shell`).
 

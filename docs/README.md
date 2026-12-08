@@ -13,7 +13,7 @@
 | [Compatibility](./compatibility.md) | Kernels, distributions, Kubernetes, CNIs, what is tested |
 | [Performance](./performance.md) | Measured overhead of the agent |
 | [Development](./development.md) | Layout, building, every level of tests, benchmarks |
-| Architecture | How kernel hooks, BPF maps and the agent fit together *(coming soon)* |
-| Metrics reference | Every metric and label *(coming soon)* |
+| [Architecture](./architecture.md) | How kernel hooks, BPF maps and the agent fit together |
+| [Metrics reference](./metrics.md) | Every metric, label and label value (generated) |
 
 Every user-facing feature has its own page under [`features/`](./features/).
