@@ -121,6 +121,13 @@ grep -q "^tcplens_tcp_rtt_seconds_count{.*port=\"${IPERF_PORT}\"" <<<"${metrics}
 	fail "no RTT samples for port ${IPERF_PORT}"
 grep -q "^tcplens_tcp_resets_total{direction=\"received\",.*port=\"${REFUSED_PORT}\"" <<<"${metrics}" ||
 	fail "reset from the refused connect to port ${REFUSED_PORT} not counted"
+# Drop reasons need Linux 5.17; on older kernels the agent disables the feature with a warning.
+if grep -q '"feature":"drops"' "${WORK}/agent.log"; then
+	log "drops disabled on this kernel, not checked"
+else
+	grep -q '^tcplens_tcp_drops_total{local_addr="127.0.0.1",reason="no_socket",remote_addr="127.0.0.1"}' <<<"${metrics}" ||
+		fail "SYN of the refused connect not counted as a no_socket drop"
+fi
 
 log "scanning ${SCAN} loopback addresses with a limit of ${MAX_PEERS} peers"
 for i in $(seq 1 "${SCAN}"); do

@@ -65,6 +65,15 @@ Four numbers for the selection, colored when they need a look: **Retransmits** p
 | Top external peers | Addresses outside the cluster that the selection connects to most |
 | Peers over the limit | Workloads whose traffic is partly counted as `other` because they reached `--max-peers`. Empty is normal; see [cardinality](./features/cardinality.md) |
 
+### Drops
+
+Needs Linux 5.17 or newer on the nodes; see [TCP drops](./features/drops.md).
+
+| Panel | What to look for |
+| --- | --- |
+| Drops by reason | Why the kernel drops TCP packets. A steady `no_socket` rate is normal on hosts reachable from outside (scans); `netfilter_drop` means a firewall or NetworkPolicy; backlog and memory reasons mean a receiver that cannot keep up |
+| Drops by workload pair | Which workloads the dropped packets were addressed to (left) and came from (right) |
+
 ### Agent
 
 **Agents** reporting (should equal your node count), **Attached programs**, **Collect errors**

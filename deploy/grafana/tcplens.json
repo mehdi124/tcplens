@@ -1,7 +1,7 @@
 {
   "title": "tcplens: TCP health by workload",
   "uid": "tcplens-overview",
-  "description": "Retransmits, RTT, connect latency, resets and connection churn per pod and workload, from the tcplens eBPF agent.",
+  "description": "Retransmits, RTT, connect latency, resets, drops and connection churn per pod and workload, from the tcplens eBPF agent.",
   "tags": [
     "tcplens",
     "tcp",
@@ -1111,6 +1111,137 @@
     },
     {
       "type": "row",
+      "title": "Drops",
+      "id": 25,
+      "collapsed": false,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 56
+      },
+      "panels": []
+    },
+    {
+      "type": "timeseries",
+      "title": "Drops by reason",
+      "description": "TCP packets the kernel dropped per second, by drop reason (Linux 5.17+). no_socket: closed port or forgotten connection; netfilter_drop: a firewall or NetworkPolicy.",
+      "id": 26,
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 57
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "sum by (reason) (rate(tcplens_tcp_drops_total{local_namespace=~\"$namespace\",local_workload=~\"$workload\",remote_workload=~\"$peer\"}[$__rate_interval])) > 0",
+          "legendFormat": "{{reason}}",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ops",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "showPoints": "never",
+            "stacking": {
+              "mode": "none",
+              "group": "A"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "mean",
+            "max"
+          ],
+          "sortBy": "Max",
+          "sortDesc": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "Drops by workload pair",
+      "description": "Dropped TCP packets per second between workloads, by reason.",
+      "id": 27,
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 57
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "sum by (local_workload, remote_workload, reason) (rate(tcplens_tcp_drops_total{local_namespace=~\"$namespace\",local_workload=~\"$workload\",remote_workload=~\"$peer\"}[$__rate_interval])) > 0",
+          "legendFormat": "{{local_workload}} ← {{remote_workload}} ({{reason}})",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ops",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "showPoints": "never",
+            "stacking": {
+              "mode": "none",
+              "group": "A"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "mean",
+            "max"
+          ],
+          "sortBy": "Max",
+          "sortDesc": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "type": "row",
       "title": "Agent",
       "id": 20,
       "collapsed": false,
@@ -1118,7 +1249,7 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 56
+        "y": 65
       },
       "panels": []
     },
@@ -1135,7 +1266,7 @@
         "h": 4,
         "w": 6,
         "x": 0,
-        "y": 57
+        "y": 66
       },
       "targets": [
         {
@@ -1195,7 +1326,7 @@
         "h": 4,
         "w": 6,
         "x": 6,
-        "y": 57
+        "y": 66
       },
       "targets": [
         {
@@ -1255,7 +1386,7 @@
         "h": 4,
         "w": 6,
         "x": 12,
-        "y": 57
+        "y": 66
       },
       "targets": [
         {
@@ -1319,7 +1450,7 @@
         "h": 4,
         "w": 6,
         "x": 18,
-        "y": 57
+        "y": 66
       },
       "targets": [
         {

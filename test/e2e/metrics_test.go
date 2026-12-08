@@ -144,6 +144,20 @@ func TestConnectRefused(t *testing.T) {
 	}
 }
 
+// TestDrops checks drop reasons: the SYNs of connects to the closed Service reach a server pod
+// that has no socket on the port, which drops them with reason no_socket. The packet has no
+// socket, so the server pod is found by its IP address.
+func TestDrops(t *testing.T) {
+	labels := map[string]string{
+		"local_namespace": framework.WorkloadNamespace, "local_workload": framework.ServerWorkload,
+		"remote_namespace": framework.WorkloadNamespace, "remote_workload": framework.ClientWorkload,
+		"remote_kind": "deployment", "reason": "no_socket",
+	}
+	eventually(t, waitMetrics, func(ms framework.Metrics) error {
+		return positive(ms, "tcplens_tcp_drops_total", labels)
+	})
+}
+
 // TestResets checks connections the server aborts: a reset sent by the server and received by
 // the client.
 func TestResets(t *testing.T) {
