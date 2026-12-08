@@ -95,6 +95,11 @@ annotations by default, so nothing else is needed. Turn them off with
 **Other setups**: scrape port `9890` of every pod with the label
 `app.kubernetes.io/name=tcplens`.
 
+### OpenTelemetry
+
+To push the metrics to an OpenTelemetry collector instead of (or besides) scraping, set
+`otlp.endpoint`; see [OTLP export](./features/otlp.md).
+
 ## Grafana
 
 ```bash

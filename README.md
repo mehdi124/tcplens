@@ -103,6 +103,9 @@ helm install tcplens tcplens/tcplens -n tcplens --create-namespace \
 ```
 
 Without Helm: `kubectl apply -f` [`deploy/manifests/tcplens.yaml`](deploy/manifests/tcplens.yaml).
+Using OpenTelemetry instead of Prometheus? Add `--set otlp.endpoint=http://<collector>:4318` to
+push the same metrics over [OTLP](docs/features/otlp.md).
+
 See [Installation](docs/installation.md) for other Prometheus setups, Pod Security admission and
 upgrades.
 
@@ -173,7 +176,7 @@ capture or flow log tells you *why*.
 - [ ] v0.1.0 release
 - [ ] DNS latency
 - [x] Drop reasons from `skb:kfree_skb` (`tcp_drops_total{reason}`, Linux 5.17+)
-- [ ] OTLP metrics export
+- [x] OTLP metrics export
 - [ ] `kubectl tcplens top`: a live per-pod view
 - [ ] Kernels without built-in BTF (BTFHub)
 

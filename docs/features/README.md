@@ -12,6 +12,12 @@ it exports, example PromQL queries and known limits.
 | [TCP resets](./resets.md) | `tcplens_tcp_resets_total` | `tcp:tcp_send_reset`, `tcp:tcp_receive_reset` (`tcp_send_active_reset`, `tcp_reset`) |
 | [TCP drops](./drops.md) | `tcplens_tcp_drops_total` | `skb:kfree_skb` (none; Linux 5.17+) |
 
+Exporting:
+
+| Page | What it covers |
+| --- | --- |
+| [OTLP export](./otlp.md) | Pushing the same metrics to an OpenTelemetry collector |
+
 How flows are labeled:
 
 | Page | What it covers |

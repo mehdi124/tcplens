@@ -106,6 +106,11 @@ spec:
         - port: 9890
 ```
 
+**OTLP export** (off by default) is the only connection the agent opens besides the
+Kubernetes API: it pushes the same metrics to the collector you configure. Use TLS (an `https://`
+endpoint, or a `host:port` without `--otlp-insecure`) when the collector is outside the node's
+trusted network, and keep authorization headers in a Secret (`otlp.headersSecret`).
+
 The kubelet's liveness and readiness probes come from the node and are not affected by most
 CNIs' enforcement of this policy. `/debug/pprof/` is off by default; leave it off in production.
 

@@ -29,6 +29,7 @@ flowchart LR
     api[("Kubernetes API<br/>pods, Services, nodes")] -- "watch" --> resolver
     cgroupfs[("/sys/fs/cgroup")] -- "walk" --> resolver
     exporter -- "scrape" --> prom["Prometheus"] --> grafana["Grafana"]
+    exporter -. "OTLP push (optional)" .-> otel["OpenTelemetry collector"]
 ```
 
 ## Kernel side
@@ -91,6 +92,7 @@ The agent is a single Go binary ([`cmd/tcplens-agent`](../cmd/tcplens-agent/)) b
 | [`internal/kube`](../internal/kube/) | Watches pods, Services and nodes; names the local pod and the remote workload |
 | [`internal/cardinality`](../internal/cardinality/) | Keeps at most `--max-peers` peers per local side and releases idle ones |
 | [`internal/metrics`](../internal/metrics/) | Defines every metric (the source of [the metrics reference](./metrics.md)) and keeps their series |
+| [`internal/otlp`](../internal/otlp/) | Optionally pushes the same registry to an OpenTelemetry collector over OTLP |
 | [`internal/server`](../internal/server/) | Serves `/metrics`, `/healthz`, `/readyz` and, if enabled, `/debug/pprof` |
 | [`internal/config`](../internal/config/) | Flags and environment variables |
 

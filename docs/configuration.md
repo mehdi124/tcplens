@@ -40,6 +40,21 @@ line wins over the environment.
 | `--enable-pprof` | `false` | Serve Go profiling endpoints under `/debug/pprof/` |
 | `--version` | | Print version information and exit |
 
+### OTLP export
+
+Off unless an endpoint is set. See [OTLP export](./features/otlp.md).
+
+| Flag | Default | Description |
+| --- | --- | --- |
+| `--otlp-endpoint` | | Collector to push to: `host:port` or a URL such as `http://otel-collector:4318`. Empty uses `OTEL_EXPORTER_OTLP_METRICS_ENDPOINT` or `OTEL_EXPORTER_OTLP_ENDPOINT`; if those are empty too, export is off |
+| `--otlp-protocol` | | `grpc` or `http/protobuf`. Empty uses `OTEL_EXPORTER_OTLP_METRICS_PROTOCOL`, then `OTEL_EXPORTER_OTLP_PROTOCOL`, then `http/protobuf` |
+| `--otlp-insecure` | `false` | Send without TLS to a `host:port` endpoint (URLs choose by their scheme) |
+| `--otlp-headers` | | Headers sent with every export: `key=value,key2=value2` |
+| `--otlp-interval` | `30s` | How often metrics are pushed (at least `1s`) |
+
+The standard `OTEL_EXPORTER_OTLP_*` variables for certificates, compression and timeouts, and
+`OTEL_RESOURCE_ATTRIBUTES`, are honored too.
+
 Invalid values stop the agent at startup with a message naming the flag or variable, for
 example `max flows 10 must be between 1024 and 4194304`.
 
@@ -76,7 +91,18 @@ helm show values tcplens/tcplens
 | `agent.extraArgs` | `[]` | any other flags, for example `["--metrics-path=/m"]` |
 | `agent.extraEnv` | `[]` | extra environment variables, in the usual `name`/`value` form |
 
-The chart always runs the agent with `--kubernetes=true` and `--cgroup-root=/host/sys/fs/cgroup`.
+The chart always runs the agent with `--kubernetes=true` and `--cgroup-root=/host/sys/fs/cgroup`,
+and sets `NODE_NAME` from the pod's node (exported over OTLP as `k8s.node.name`).
+
+### OTLP
+
+| Value | Default | Flag |
+| --- | --- | --- |
+| `otlp.endpoint` | `""` | `--otlp-endpoint`; empty disables OTLP export |
+| `otlp.protocol` | `http/protobuf` | `--otlp-protocol` |
+| `otlp.insecure` | `false` | `--otlp-insecure` |
+| `otlp.interval` | `30s` | `--otlp-interval` |
+| `otlp.headersSecret.name`, `.key` | `""` | `--otlp-headers`, read from a Secret key (`TCPLENS_OTLP_HEADERS`) |
 
 ### Image
 
