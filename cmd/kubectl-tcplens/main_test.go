@@ -133,9 +133,9 @@ func TestRunErrors(t *testing.T) {
 			t.Errorf("run(%v) = %v, want %q", tc.args, err, tc.want)
 		}
 	}
-	minInterval = time.Second
+	minInterval = 5 * time.Second
 	defer func() { minInterval = time.Millisecond }()
-	if err := run(t.Context(), []string{"top", "--interval", "100ms"}, io.Discard, io.Discard, never); err == nil {
+	if err := run(t.Context(), []string{"top", "--interval", "3s"}, io.Discard, io.Discard, never); err == nil {
 		t.Error("accepted an interval below the minimum")
 	}
 	if err := run(t.Context(), []string{"top", "--help"}, io.Discard, io.Discard, never); !errors.Is(err, flag.ErrHelp) {

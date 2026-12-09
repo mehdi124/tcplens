@@ -45,9 +45,10 @@ func main() {
 	}
 }
 
-// minInterval is the shortest --interval: agents read the kernel every few seconds. Tests
+// minInterval is the shortest --interval: agents read the kernel every 5 seconds by default,
+// so two scrapes less than that apart can both fall between two reads and show nothing. Tests
 // lower it.
-var minInterval = time.Second
+var minInterval = 5 * time.Second
 
 type topOptions struct {
 	kubeconfig, context      string
@@ -117,7 +118,8 @@ func parseTop(args []string, stderr io.Writer) (topOptions, error) {
 		return o, err
 	}
 	if o.interval < minInterval {
-		return o, fmt.Errorf("--interval %s is too short: agents update every few seconds", o.interval)
+		return o, fmt.Errorf("--interval %s is too short: agents update their metrics every 5 seconds, use at least %s",
+			o.interval, minInterval)
 	}
 	if o.limit < 0 {
 		return o, errors.New("--limit must not be negative")
@@ -180,7 +182,8 @@ func runTop(ctx context.Context, args []string, stdout, stderr io.Writer, newScr
 		_, _ = fmt.Fprintf(stdout, "%d agents, rates over %s, %s\n\n", agents,
 			cur.At.Sub(prev.At).Round(100*time.Millisecond), cur.At.Format(time.TimeOnly))
 		if len(rows) == 0 {
-			_, _ = fmt.Fprintln(stdout, "No TCP activity measured in this interval.")
+			_, _ = fmt.Fprintln(stdout, "No TCP activity measured in this interval. Agents started with a "+
+				"--collect-interval longer than --interval need a longer --interval.")
 		} else if err := top.Write(stdout, rows, by, o.limit); err != nil {
 			return err
 		}

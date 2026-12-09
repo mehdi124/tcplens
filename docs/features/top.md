@@ -58,7 +58,7 @@ others.
 | `--by` | `workload` | Local side of a row: `workload` or `pod` |
 | `--sort` | `retransmits` | Column to sort by, highest first: `retransmits`, `resets`, `drops`, `connections`, `failed`, `rtt`, `connect` |
 | `--limit` | `20` | Rows to print; `0` prints all |
-| `--interval` | `10s` | Time between the two reads; at least `1s` |
+| `--interval` | `10s` | Time between the two reads; at least `5s` |
 | `-w`, `--watch` | off | Refresh every interval until interrupted |
 | `--agent-namespace` | `tcplens` | Namespace tcplens is installed in |
 | `--selector` | `app.kubernetes.io/name=tcplens` | Label selector of the agent pods |
@@ -94,8 +94,10 @@ the view. Cluster admins already have it.
 
 - Rates come from two reads, so the first table appears after one interval. For history and
   alerting use Prometheus and the [Grafana dashboard](../grafana.md).
-- The agent updates its metrics from the kernel every few seconds, which is why intervals
-  below one second are refused; short intervals give jumpy rates.
+- The agent updates its metrics from the kernel every 5 seconds (`--collect-interval`), which
+  is why intervals below 5 seconds are refused: both reads could fall between two updates and
+  show nothing. Short intervals give jumpy rates; with a longer `--collect-interval` on the
+  agents, use an `--interval` at least that long.
 - Peers beyond `--max-peers` per workload show as `other`, as in the metrics
   ([cardinality limits](./cardinality.md)).
 - Reading through the API server adds load proportional to the number of nodes; every read is
