@@ -47,6 +47,24 @@ agent:
   # -- Extra environment variables.
   extraEnv: []
 
+# Optional XDP packet filter: a source address blocklist and a per-source rate limit on the
+# nodes' interfaces. Unlike the rest of tcplens it drops packets. Setting interfaces enables it,
+# which also runs the agent with hostNetwork (to reach the node's interfaces) and NET_ADMIN.
+xdp:
+  # -- Node interfaces to filter, for example [eth0] or [ens5]. Empty disables the filter.
+  interfaces: []
+  # -- Only count what would be dropped. Set to false to drop.
+  dryRun: true
+  # -- Most packets per second accepted from one source address; sources with an allow rule
+  # are exempt. 0 disables rate limiting.
+  rateLimit: 0
+  # -- Rules, one "[block|allow] <address or prefix>" per entry, for example
+  # ["block 203.0.113.0/24", "allow 10.0.0.0/8"]. Rendered into a ConfigMap; edits are picked up
+  # without a restart.
+  rules: []
+  # -- Use this ConfigMap (key "rules") instead of rules.
+  existingConfigMap: ""
+
 otlp:
   # -- Push metrics over OTLP to this OpenTelemetry collector (host:port or URL, for example
   # http://otel-collector.observability:4318). Empty disables OTLP; /metrics is always served.

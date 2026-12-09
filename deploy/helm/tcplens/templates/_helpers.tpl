@@ -47,3 +47,18 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 {{- define "tcplens.image" -}}
 {{- printf "%s:%s" .Values.image.repository (.Values.image.tag | default (printf "v%s" .Chart.AppVersion)) }}
 {{- end }}
+
+{{/* Whether the XDP filter is enabled. */}}
+{{- define "tcplens.xdp" -}}
+{{- if .Values.xdp.interfaces }}true{{ end -}}
+{{- end }}
+
+{{/* Whether the XDP filter has a rules file. */}}
+{{- define "tcplens.xdpRules" -}}
+{{- if or .Values.xdp.rules .Values.xdp.existingConfigMap }}true{{ end -}}
+{{- end }}
+
+{{/* ConfigMap with the XDP rules. */}}
+{{- define "tcplens.xdpConfigMap" -}}
+{{- .Values.xdp.existingConfigMap | default (printf "%s-xdp" (include "tcplens.fullname" .)) -}}
+{{- end }}

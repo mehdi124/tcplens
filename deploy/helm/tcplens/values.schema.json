@@ -46,6 +46,17 @@
         "extraEnv": { "type": "array" }
       }
     },
+    "xdp": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "interfaces": { "type": "array", "items": { "type": "string", "pattern": "^[^,\\s]+$" } },
+        "dryRun": { "type": "boolean" },
+        "rateLimit": { "type": "integer", "minimum": 0 },
+        "rules": { "type": "array", "items": { "type": "string" } },
+        "existingConfigMap": { "type": "string" }
+      }
+    },
     "otlp": {
       "type": "object",
       "additionalProperties": false,

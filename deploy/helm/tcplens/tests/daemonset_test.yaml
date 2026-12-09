@@ -214,3 +214,57 @@ tests:
       - notContains:
           path: spec.template.spec.containers[0].args
           content: --dns
+
+  - it: runs the XDP filter on the host network with NET_ADMIN
+    set:
+      xdp:
+        interfaces: [eth0, ens5]
+        rateLimit: 1000
+        rules: ["block 203.0.113.0/24"]
+    template: templates/daemonset.yaml
+    asserts:
+      - equal:
+          path: spec.template.spec.hostNetwork
+          value: true
+      - equal:
+          path: spec.template.spec.dnsPolicy
+          value: ClusterFirstWithHostNet
+      - contains:
+          path: spec.template.spec.containers[0].securityContext.capabilities.add
+          content: NET_ADMIN
+      - contains:
+          path: spec.template.spec.containers[0].args
+          content: --xdp-interfaces=eth0,ens5
+      - contains:
+          path: spec.template.spec.containers[0].args
+          content: --xdp-rate-limit=1000
+      - contains:
+          path: spec.template.spec.containers[0].args
+          content: --xdp-dry-run
+      - contains:
+          path: spec.template.spec.containers[0].args
+          content: --xdp-rules=/etc/tcplens/xdp/rules
+
+  - it: drops only when dryRun is off
+    set:
+      xdp:
+        interfaces: [eth0]
+        rateLimit: 10
+        dryRun: false
+    template: templates/daemonset.yaml
+    asserts:
+      - notContains:
+          path: spec.template.spec.containers[0].args
+          content: --xdp-dry-run
+      - notContains:
+          path: spec.template.spec.containers[0].args
+          content: --xdp-rules=/etc/tcplens/xdp/rules
+
+  - it: has no XDP, host network or NET_ADMIN by default
+    template: templates/daemonset.yaml
+    asserts:
+      - notExists:
+          path: spec.template.spec.hostNetwork
+      - notContains:
+          path: spec.template.spec.containers[0].securityContext.capabilities.add
+          content: NET_ADMIN

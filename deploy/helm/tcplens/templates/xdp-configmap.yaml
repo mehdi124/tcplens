@@ -1,0 +1,14 @@
+{{- if and (include "tcplens.xdp" .) .Values.xdp.rules (not .Values.xdp.existingConfigMap) }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "tcplens.xdpConfigMap" . }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "tcplens.labels" . | nindent 4 }}
+data:
+  rules: |
+    {{- range .Values.xdp.rules }}
+    {{ . }}
+    {{- end }}
+{{- end }}

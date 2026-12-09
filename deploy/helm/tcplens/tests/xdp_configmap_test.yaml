@@ -1,0 +1,33 @@
+suite: xdp rules
+templates:
+  - templates/xdp-configmap.yaml
+tests:
+  - it: renders the rules
+    set:
+      xdp:
+        interfaces: [eth0]
+        rules: ["block 203.0.113.0/24", "allow 10.0.0.0/8"]
+    asserts:
+      - equal:
+          path: data.rules
+          value: |
+            block 203.0.113.0/24
+            allow 10.0.0.0/8
+
+  - it: is not rendered with an existing ConfigMap
+    set:
+      xdp:
+        interfaces: [eth0]
+        rules: ["block 203.0.113.0/24"]
+        existingConfigMap: mine
+    asserts:
+      - hasDocuments:
+          count: 0
+
+  - it: is not rendered without interfaces
+    set:
+      xdp:
+        rules: ["block 203.0.113.0/24"]
+    asserts:
+      - hasDocuments:
+          count: 0

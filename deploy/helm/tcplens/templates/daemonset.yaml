@@ -31,6 +31,11 @@ spec:
         {{- end }}
     spec:
       serviceAccountName: {{ include "tcplens.serviceAccountName" . }}
+      {{- if include "tcplens.xdp" . }}
+      # The XDP filter attaches to the node's interfaces.
+      hostNetwork: true
+      dnsPolicy: ClusterFirstWithHostNet
+      {{- end }}
       {{- with .Values.imagePullSecrets }}
       imagePullSecrets:
         {{- toYaml . | nindent 8 }}
@@ -66,6 +71,16 @@ spec:
             {{- end }}
             {{- if .Values.agent.enablePprof }}
             - --enable-pprof
+            {{- end }}
+            {{- if include "tcplens.xdp" . }}
+            - --xdp-interfaces={{ join "," .Values.xdp.interfaces }}
+            - --xdp-rate-limit={{ int64 .Values.xdp.rateLimit }}
+            {{- if .Values.xdp.dryRun }}
+            - --xdp-dry-run
+            {{- end }}
+            {{- if include "tcplens.xdpRules" . }}
+            - --xdp-rules=/etc/tcplens/xdp/rules
+            {{- end }}
             {{- end }}
             {{- with .Values.otlp }}
             {{- if .endpoint }}
@@ -113,7 +128,11 @@ spec:
               port: metrics
             periodSeconds: 5
             failureThreshold: 3
-          {{- with .Values.securityContext }}
+          {{- $sc := deepCopy .Values.securityContext }}
+          {{- if and (include "tcplens.xdp" .) $sc.capabilities }}
+          {{- $_ := set $sc.capabilities "add" (append ($sc.capabilities.add | default list) "NET_ADMIN" | uniq) }}
+          {{- end }}
+          {{- with $sc }}
           securityContext:
             {{- toYaml . | nindent 12 }}
           {{- end }}
@@ -130,11 +149,21 @@ spec:
               mountPath: /etc/tcplens/btf
               readOnly: true
             {{- end }}
+            {{- if and (include "tcplens.xdp" .) (include "tcplens.xdpRules" .) }}
+            - name: xdp-rules
+              mountPath: /etc/tcplens/xdp
+              readOnly: true
+            {{- end }}
       volumes:
         - name: cgroup
           hostPath:
             path: {{ .Values.hostCgroupPath }}
             type: Directory
+        {{- if and (include "tcplens.xdp" .) (include "tcplens.xdpRules" .) }}
+        - name: xdp-rules
+          configMap:
+            name: {{ include "tcplens.xdpConfigMap" . }}
+        {{- end }}
         {{- with .Values.agent.kernelBTFHostPath }}
         - name: kernel-btf
           hostPath:
