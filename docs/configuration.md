@@ -168,6 +168,11 @@ and sets `NODE_NAME` from the pod's node (exported over OTLP as `k8s.node.name`)
 | `serviceMonitor.labels` | `{}` | Labels your Prometheus selects, for example `release: kube-prometheus-stack` |
 | `serviceMonitor.relabelings` | `[]` | Relabelings before the scrape |
 | `serviceMonitor.metricRelabelings` | `[]` | Relabelings of scraped samples |
+| `prometheusRule.enabled` | `false` | Create a PrometheusRule with [alerts](./alerts.md) |
+| `prometheusRule.labels` | `{}` | Labels your Prometheus selects rules by |
+| `prometheusRule.thresholds.*` | see [alerts](./alerts.md#tuning) | Alert thresholds |
+| `prometheusRule.disabled` | `[]` | Names of alerts to leave out |
+| `prometheusRule.extraGroups` | `[]` | More rule groups in the same PrometheusRule |
 | `grafanaDashboard.enabled` | `false` | Create a ConfigMap with the [dashboard](./grafana.md) |
 | `grafanaDashboard.namespace` | release namespace | Namespace of the ConfigMap, if your sidecar only watches its own |
 | `grafanaDashboard.labels` | `grafana_dashboard: "1"` | Labels the Grafana sidecar selects |

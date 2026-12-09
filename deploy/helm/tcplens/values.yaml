@@ -170,6 +170,26 @@ serviceMonitor:
   # -- Relabelings applied to scraped samples.
   metricRelabelings: []
 
+prometheusRule:
+  # -- Create a PrometheusRule with alerts for the Prometheus Operator. See docs/alerts.md.
+  enabled: false
+  # -- Extra labels, for example the release label your Prometheus selects rules by.
+  labels: {}
+  thresholds:
+    # -- TcplensRetransmitRateHigh: retransmits per second on established connections,
+    # per workload pair.
+    retransmitsPerSecond: 5
+    # -- TcplensConnectFailures: failed connection attempts per second, per workload pair.
+    connectFailuresPerSecond: 1
+    # -- TcplensDNSErrors: share of DNS queries that end with servfail, refused or a timeout.
+    dnsErrorRatio: 0.05
+    # -- TcplensDNSLatencyHigh: p99 DNS response time, in seconds.
+    dnsLatencyP99Seconds: 0.5
+  # -- Names of alerts to leave out, for example [TcplensXDPDropping].
+  disabled: []
+  # -- More rule groups, added to the same PrometheusRule.
+  extraGroups: []
+
 grafanaDashboard:
   # -- Create a ConfigMap with the Grafana dashboard, picked up by the Grafana sidecar.
   enabled: false

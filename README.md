@@ -201,7 +201,8 @@ Ideas and votes on the roadmap are welcome in [issues](https://github.com/mehdi1
 | [Features](docs/features/) | One page per metric: what it measures, labels, example queries |
 | [Metrics reference](docs/metrics.md) | Every metric, label and label value |
 | [Architecture](docs/architecture.md) | Kernel programs, maps, the agent, how flows are named |
-| [Grafana dashboard](docs/grafana.md) | Panels, how to read them, alert rules |
+| [Grafana dashboard](docs/grafana.md) | Panels and how to read them |
+| [Alerts](docs/alerts.md) | Ready-made alert rules, their thresholds and what to do when they fire |
 | [Security](docs/security.md) | Capabilities, RBAC, what is collected, verifying releases |
 | [Performance](docs/performance.md) | Measured overhead and what drives it |
 | [Troubleshooting](docs/troubleshooting.md) | Start-up errors, missing or odd metrics |

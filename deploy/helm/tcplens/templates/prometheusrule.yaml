@@ -1,0 +1,129 @@
+{{- if .Values.prometheusRule.enabled }}
+{{- $r := .Values.prometheusRule }}
+{{- $off := $r.disabled }}
+{{- $job := include "tcplens.fullname" . }}
+{{- $none := "(sum by (local_namespace, local_workload) (rate(tcplens_dns_request_duration_seconds_count[5m])) or sum by (local_namespace, local_workload) (rate(tcplens_dns_timeouts_total[5m]))) * 0" }}
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: {{ include "tcplens.fullname" . }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "tcplens.labels" . | nindent 4 }}
+    {{- with $r.labels }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+spec:
+  groups:
+    - name: tcplens.network
+      rules:
+        {{- if not (has "TcplensRetransmitRateHigh" $off) }}
+        - alert: TcplensRetransmitRateHigh
+          expr: |
+            sum by (local_namespace, local_workload, remote_namespace, remote_workload) (
+              rate(tcplens_tcp_retransmits_total{state="ESTABLISHED"}[5m])
+            ) > {{ $r.thresholds.retransmitsPerSecond }}
+          for: 10m
+          labels:
+            severity: warning
+          annotations:
+            summary: {{`"{{ $labels.local_workload }} retransmits {{ $value | humanize }}/s to {{ $labels.remote_workload }}"`}}
+            description: {{`"Segments between {{ $labels.local_namespace }}/{{ $labels.local_workload }} and {{ $labels.remote_workload }} are being lost and sent again. Look for one node, path or overloaded peer."`}}
+            runbook_url: https://github.com/mehdi124/tcplens/blob/main/docs/alerts.md#tcplensretransmitratehigh
+        {{- end }}
+        {{- if not (has "TcplensConnectFailures" $off) }}
+        - alert: TcplensConnectFailures
+          expr: |
+            sum by (local_namespace, local_workload, remote_namespace, remote_workload, result) (
+              rate(tcplens_tcp_connect_duration_seconds_count{result!~"ok|canceled"}[5m])
+            ) > {{ $r.thresholds.connectFailuresPerSecond }}
+          for: 5m
+          labels:
+            severity: warning
+          annotations:
+            summary: {{`"{{ $labels.local_workload }} cannot connect to {{ $labels.remote_workload }}: {{ $labels.result }}"`}}
+            description: {{`"{{ $value | humanize }} connection attempts per second from {{ $labels.local_namespace }}/{{ $labels.local_workload }} to {{ $labels.remote_workload }} end with {{ $labels.result }}."`}}
+            runbook_url: https://github.com/mehdi124/tcplens/blob/main/docs/alerts.md#tcplensconnectfailures
+        {{- end }}
+        {{- if not (has "TcplensDNSErrors" $off) }}
+        - alert: TcplensDNSErrors
+          # Failed answers and timeouts over all queries (answers plus timeouts). "or" a zero
+          # vector of every DNS client fills in workloads that have no series of one kind.
+          expr: |
+            (
+              (sum by (local_namespace, local_workload) (rate(tcplens_dns_request_duration_seconds_count{rcode=~"servfail|refused"}[5m])) or {{ $none }})
+              + (sum by (local_namespace, local_workload) (rate(tcplens_dns_timeouts_total[5m])) or {{ $none }})
+            )
+            /
+            (
+              (sum by (local_namespace, local_workload) (rate(tcplens_dns_request_duration_seconds_count[5m])) or {{ $none }})
+              + (sum by (local_namespace, local_workload) (rate(tcplens_dns_timeouts_total[5m])) or {{ $none }})
+            )
+            > {{ $r.thresholds.dnsErrorRatio }}
+          for: 10m
+          labels:
+            severity: warning
+          annotations:
+            summary: {{`"{{ $labels.local_workload }}: {{ $value | humanizePercentage }} of DNS queries fail"`}}
+            description: {{`"DNS queries from {{ $labels.local_namespace }}/{{ $labels.local_workload }} end with servfail, refused or no answer within 5 seconds."`}}
+            runbook_url: https://github.com/mehdi124/tcplens/blob/main/docs/alerts.md#tcplensdnserrors
+        {{- end }}
+        {{- if not (has "TcplensDNSLatencyHigh" $off) }}
+        - alert: TcplensDNSLatencyHigh
+          expr: |
+            histogram_quantile(0.99,
+              sum by (le, local_namespace, local_workload, remote_workload) (
+                rate(tcplens_dns_request_duration_seconds_bucket[5m])
+              )
+            ) > {{ $r.thresholds.dnsLatencyP99Seconds }}
+          for: 10m
+          labels:
+            severity: warning
+          annotations:
+            summary: {{`"{{ $labels.local_workload }}: DNS p99 {{ $value | humanizeDuration }} from {{ $labels.remote_workload }}"`}}
+            description: {{`"The slowest 1% of DNS answers to {{ $labels.local_namespace }}/{{ $labels.local_workload }} take longer than expected."`}}
+            runbook_url: https://github.com/mehdi124/tcplens/blob/main/docs/alerts.md#tcplensdnslatencyhigh
+        {{- end }}
+        {{- if not (has "TcplensXDPDropping" $off) }}
+        - alert: TcplensXDPDropping
+          expr: |
+            sum by (instance, interface, verdict) (
+              rate(tcplens_xdp_packets_total{verdict!="passed"}[5m])
+            ) > 0
+            and on (instance) max by (instance) (tcplens_xdp_dry_run) == 0
+          for: 5m
+          labels:
+            severity: info
+          annotations:
+            summary: {{`"XDP filter drops {{ $value | humanize }} packets/s on {{ $labels.instance }} {{ $labels.interface }} ({{ $labels.verdict }})"`}}
+            description: "The XDP filter is enforcing and dropping packets. Check that only unwanted sources are hit."
+            runbook_url: https://github.com/mehdi124/tcplens/blob/main/docs/alerts.md#tcplensxdpdropping
+        {{- end }}
+    - name: tcplens.agent
+      rules:
+        {{- if not (has "TcplensAgentDown" $off) }}
+        - alert: TcplensAgentDown
+          expr: up{job="{{ $job }}"} == 0
+          for: 10m
+          labels:
+            severity: warning
+          annotations:
+            summary: {{`"tcplens agent {{ $labels.instance }} cannot be scraped"`}}
+            description: "Prometheus cannot reach a tcplens agent, so that node's network metrics are missing."
+            runbook_url: https://github.com/mehdi124/tcplens/blob/main/docs/alerts.md#tcplensagentdown
+        {{- end }}
+        {{- if not (has "TcplensAgentCollectErrors" $off) }}
+        - alert: TcplensAgentCollectErrors
+          expr: rate(tcplens_agent_collect_errors_total[10m]) > 0
+          for: 15m
+          labels:
+            severity: warning
+          annotations:
+            summary: {{`"tcplens agent {{ $labels.instance }} fails to read kernel maps"`}}
+            description: "The agent keeps failing to read some eBPF maps; their metrics are stale. See the agent logs."
+            runbook_url: https://github.com/mehdi124/tcplens/blob/main/docs/alerts.md#tcplensagentcollecterrors
+        {{- end }}
+    {{- with $r.extraGroups }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+{{- end }}

@@ -85,7 +85,8 @@ helm upgrade --install tcplens tcplens/tcplens -n tcplens --create-namespace \
   --set serviceMonitor.labels.release=kube-prometheus-stack
 ```
 
-The ServiceMonitor adds a `node` label with the name of each agent's node.
+The ServiceMonitor adds a `node` label with the name of each agent's node. Add
+`--set prometheusRule.enabled=true` for ready-made [alerts](./alerts.md).
 
 **Annotation-based discovery** (the community Prometheus chart and many hand-written configs):
 the pods carry `prometheus.io/scrape: "true"`, `prometheus.io/port` and `prometheus.io/path`

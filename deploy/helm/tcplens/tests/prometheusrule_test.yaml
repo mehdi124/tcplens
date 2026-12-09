@@ -1,0 +1,92 @@
+suite: prometheus rule
+templates:
+  - templates/prometheusrule.yaml
+release:
+  name: tcplens
+  namespace: tcplens
+tests:
+  - it: creates no PrometheusRule by default
+    asserts:
+      - hasDocuments:
+          count: 0
+
+  - it: creates every alert when enabled
+    set:
+      prometheusRule:
+        enabled: true
+        labels:
+          release: kube-prometheus-stack
+    asserts:
+      - isKind:
+          of: PrometheusRule
+      - equal:
+          path: metadata.labels.release
+          value: kube-prometheus-stack
+      - lengthEqual:
+          path: spec.groups[0].rules
+          count: 5
+      - lengthEqual:
+          path: spec.groups[1].rules
+          count: 2
+      - equal:
+          path: spec.groups[0].rules[0].alert
+          value: TcplensRetransmitRateHigh
+      - matchRegex:
+          path: spec.groups[0].rules[0].expr
+          pattern: '> 5\s*$'
+      - equal:
+          path: spec.groups[1].rules[0].expr
+          value: up{job="tcplens"} == 0
+
+  - it: keeps alert templates for Prometheus, not Helm
+    set:
+      prometheusRule:
+        enabled: true
+    asserts:
+      - equal:
+          path: spec.groups[0].rules[0].annotations.summary
+          value: "{{ $labels.local_workload }} retransmits {{ $value | humanize }}/s to {{ $labels.remote_workload }}"
+
+  - it: applies thresholds
+    set:
+      prometheusRule:
+        enabled: true
+        thresholds:
+          retransmitsPerSecond: 20
+          dnsErrorRatio: 0.2
+    asserts:
+      - matchRegex:
+          path: spec.groups[0].rules[0].expr
+          pattern: '> 20\s*$'
+      - matchRegex:
+          path: spec.groups[0].rules[2].expr
+          pattern: '> 0.2\s*$'
+
+  - it: leaves out disabled alerts and adds extra groups
+    set:
+      prometheusRule:
+        enabled: true
+        disabled: [TcplensXDPDropping, TcplensAgentDown]
+        extraGroups:
+          - name: mine
+            rules:
+              - alert: Custom
+                expr: vector(1)
+    asserts:
+      - lengthEqual:
+          path: spec.groups[0].rules
+          count: 4
+      - lengthEqual:
+          path: spec.groups[1].rules
+          count: 1
+      - equal:
+          path: spec.groups[2].name
+          value: mine
+
+  - it: rejects unknown alert names
+    set:
+      prometheusRule:
+        enabled: true
+        disabled: [NoSuchAlert]
+    asserts:
+      - failedTemplate: {}

@@ -118,6 +118,32 @@
         "metricRelabelings": { "type": "array" }
       }
     },
+    "prometheusRule": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "labels": { "$ref": "#/definitions/stringMap" },
+        "thresholds": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "retransmitsPerSecond": { "type": "number", "minimum": 0 },
+            "connectFailuresPerSecond": { "type": "number", "minimum": 0 },
+            "dnsErrorRatio": { "type": "number", "minimum": 0, "maximum": 1 },
+            "dnsLatencyP99Seconds": { "type": "number", "exclusiveMinimum": 0 }
+          }
+        },
+        "disabled": {
+          "type": "array",
+          "items": {
+            "enum": ["TcplensRetransmitRateHigh", "TcplensConnectFailures", "TcplensDNSErrors",
+              "TcplensDNSLatencyHigh", "TcplensXDPDropping", "TcplensAgentDown", "TcplensAgentCollectErrors"]
+          }
+        },
+        "extraGroups": { "type": "array" }
+      }
+    },
     "grafanaDashboard": {
       "type": "object",
       "additionalProperties": false,
