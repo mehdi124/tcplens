@@ -37,6 +37,10 @@ jobs:
           args: release --clean
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Attach the krew manifest
+        run: gh release upload "${GITHUB_REF_NAME}" dist/krew/tcplens.yaml --clobber
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
   image:
     name: Container image

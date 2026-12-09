@@ -24,13 +24,54 @@ builds:
       - -X github.com/mehdi124/tcplens/internal/version.Commit={{ .ShortCommit }}
       - -X github.com/mehdi124/tcplens/internal/version.Date={{ .Date }}
     mod_timestamp: "{{ .CommitTimestamp }}"
+  - id: kubectl-tcplens
+    main: ./cmd/kubectl-tcplens
+    binary: kubectl-tcplens
+    env:
+      - CGO_ENABLED=0
+    goos: [linux, darwin, windows]
+    goarch: [amd64, arm64]
+    flags: [-trimpath]
+    ldflags:
+      - -s -w
+      - -X github.com/mehdi124/tcplens/internal/version.Version=v{{ .Version }}
+      - -X github.com/mehdi124/tcplens/internal/version.Commit={{ .ShortCommit }}
+      - -X github.com/mehdi124/tcplens/internal/version.Date={{ .Date }}
+    mod_timestamp: "{{ .CommitTimestamp }}"
 
 archives:
-  - formats: [tar.gz]
+  - id: tcplens-agent
+    ids: [tcplens-agent]
+    formats: [tar.gz]
     name_template: "{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
     files:
       - LICENSE
       - README.md
+  - id: kubectl-tcplens
+    ids: [kubectl-tcplens]
+    formats: [tar.gz]
+    format_overrides:
+      - goos: windows
+        formats: [zip]
+    name_template: "kubectl-tcplens_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+    files:
+      - LICENSE
+
+# The krew plugin manifest is generated into dist/ and attached to the release; submitting it
+# to krew-index is a manual step (docs/releasing.md).
+krews:
+  - name: tcplens
+    ids: [kubectl-tcplens]
+    homepage: https://github.com/mehdi124/tcplens
+    short_description: Live TCP health per workload, from tcplens agents
+    description: |
+      Shows per-second TCP retransmits, resets, drops, new and failed connections, RTT and
+      connect latency per workload (or pod) and peer, read from the tcplens eBPF agents
+      through the API server's pod proxy.
+    caveats: |
+      Needs tcplens agents in the cluster (https://github.com/mehdi124/tcplens) and RBAC to
+      list pods and get pods/proxy in their namespace.
+    skip_upload: true
 
 checksum:
   name_template: checksums.txt
@@ -87,6 +128,8 @@ release:
     ```bash
     helm install tcplens oci://ghcr.io/mehdi124/charts/tcplens --version {{ .Version }} -n tcplens --create-namespace
     ```
+
+    kubectl plugin: `kubectl-tcplens_{{ .Version }}_<os>_<arch>` archives; put `kubectl-tcplens` on the PATH and run `kubectl tcplens top`.
 
     Image: `ghcr.io/mehdi124/tcplens:{{ .Tag }}` (linux/amd64, linux/arm64), signed with cosign.
     Verify the checksums with

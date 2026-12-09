@@ -9,7 +9,7 @@ Pushing `vX.Y.Z` runs [`.github/workflows/release.yml`](../.github/workflows/rel
 
 | Job | Publishes |
 | --- | --- |
-| Binaries | A GitHub release with `tcplens_X.Y.Z_linux_{amd64,arm64}.tar.gz`, SBOMs, `checksums.txt` and its cosign signature, and a changelog grouped by commit type ([`.goreleaser.yaml`](../.goreleaser.yaml)) |
+| Binaries | A GitHub release with `tcplens_X.Y.Z_linux_{amd64,arm64}.tar.gz`, the kubectl plugin as `kubectl-tcplens_X.Y.Z_{linux,darwin,windows}_{amd64,arm64}` archives with its krew manifest `tcplens.yaml`, SBOMs, `checksums.txt` and its cosign signature, and a changelog grouped by commit type ([`.goreleaser.yaml`](../.goreleaser.yaml)) |
 | Image | `ghcr.io/mehdi124/tcplens:vX.Y.Z`, `:vX.Y` and `:latest` for amd64 and arm64, with an SBOM and provenance, signed with cosign |
 | Helm chart | Chart version `X.Y.Z` (also the appVersion) pushed to `oci://ghcr.io/mehdi124/charts/tcplens`, attached to the release and added to the chart repository on the `gh-pages` branch |
 
@@ -39,6 +39,12 @@ Tags with a suffix (`v0.2.0-rc.1`) are marked as pre-releases.
    [`deploy/helm/artifacthub-repo.yml`](../deploy/helm/artifacthub-repo.yml) as
    `repositoryID: <id>`; the next release publishes that file next to `index.yaml`, which earns
    the Verified Publisher badge. Then add the Artifact Hub badge to the README.
+
+5. **krew**: after the first release, submit the attached `tcplens.yaml` to
+   [krew-index](https://github.com/kubernetes-sigs/krew-index) as `plugins/tcplens.yaml`
+   (see its contributing guide; test it first with
+   `kubectl krew install --manifest=tcplens.yaml`). Later versions are bumped there by a pull
+   request with the new manifest, or by the krew-release-bot.
 
 Chart metadata for Artifact Hub (category, image, links) is in the `artifacthub.io/*`
 annotations of `Chart.yaml`; the release workflow sets the image tag to the released version and
