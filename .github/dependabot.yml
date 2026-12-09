@@ -1,0 +1,56 @@
+version: 2
+updates:
+  # Go modules: one weekly pull request per group, so related modules move together and CI
+  # runs once for them.
+  - package-ecosystem: gomod
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    commit-message:
+      prefix: build
+      include: scope
+    open-pull-requests-limit: 5
+    groups:
+      kubernetes:
+        patterns: ["k8s.io/*", "sigs.k8s.io/*"]
+      opentelemetry:
+        patterns: ["go.opentelemetry.io/*"]
+      golang-x:
+        patterns: ["golang.org/x/*"]
+      other:
+        patterns: ["*"]
+        exclude-patterns: ["k8s.io/*", "sigs.k8s.io/*", "go.opentelemetry.io/*", "golang.org/x/*"]
+        update-types: [minor, patch]
+    ignore:
+      # The Go version is set by the go directive and moved on purpose.
+      - dependency-name: "golang.org/toolchain"
+
+  # GitHub Actions used by the workflows.
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    commit-message:
+      prefix: ci
+    groups:
+      actions:
+        patterns: ["*"]
+
+  # Base images of the agent image and of the eBPF builder.
+  - package-ecosystem: docker
+    directories: ["/", "/hack/builder"]
+    schedule:
+      interval: weekly
+      day: monday
+    commit-message:
+      prefix: build
+    groups:
+      images:
+        patterns: ["*"]
+    ignore:
+      # The builder's Ubuntu release decides the clang version the objects are built with;
+      # moving it is a deliberate change.
+      - dependency-name: "ubuntu"
+        update-types: ["version-update:semver-major"]
