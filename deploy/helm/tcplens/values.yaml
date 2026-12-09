@@ -28,6 +28,9 @@ agent:
   idleTimeout: 15m
   # -- Sample the RTT of one received segment in N; 0 disables RTT.
   rttSampleRate: 8
+  # -- Measure DNS request latency over UDP (tcplens_dns_*). Reads the IP and UDP headers of
+  # every packet and the first 4 bytes (id and flags) of DNS messages; never names or answers.
+  dns: false
   # -- Kernel hook type: auto, tp_btf, fentry or raw_tp.
   attachMode: auto
   # -- Node directory holding <kernel release>.btf files (from BTFHub), for nodes whose kernel

@@ -36,6 +36,7 @@
         "maxPeers": { "type": "integer", "minimum": 0, "maximum": 100000 },
         "idleTimeout": { "$ref": "#/definitions/duration" },
         "rttSampleRate": { "type": "integer", "minimum": 0, "maximum": 1048576 },
+        "dns": { "type": "boolean" },
         "attachMode": { "enum": ["auto", "tp_btf", "fentry", "raw_tp"] },
         "kernelBTFHostPath": { "type": "string", "pattern": "^(/.*)?$" },
         "logLevel": { "enum": ["debug", "info", "warn", "error"] },

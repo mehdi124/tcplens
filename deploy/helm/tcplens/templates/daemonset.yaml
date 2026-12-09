@@ -61,6 +61,9 @@ spec:
             {{- if .Values.agent.kernelBTFHostPath }}
             - --kernel-btf=/etc/tcplens/btf
             {{- end }}
+            {{- if .Values.agent.dns }}
+            - --dns
+            {{- end }}
             {{- if .Values.agent.enablePprof }}
             - --enable-pprof
             {{- end }}

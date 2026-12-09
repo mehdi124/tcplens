@@ -199,3 +199,18 @@ tests:
       - lengthEqual:
           path: spec.template.spec.volumes
           count: 1
+
+  - it: enables DNS latency
+    set:
+      agent:
+        dns: true
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].args
+          content: --dns
+
+  - it: leaves DNS latency off by default
+    asserts:
+      - notContains:
+          path: spec.template.spec.containers[0].args
+          content: --dns
