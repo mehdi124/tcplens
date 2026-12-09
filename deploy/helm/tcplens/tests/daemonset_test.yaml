@@ -164,3 +164,38 @@ tests:
         protocol: http/json
     asserts:
       - failedTemplate: {}
+
+  - it: mounts kernel BTF files from the node
+    set:
+      agent:
+        kernelBTFHostPath: /var/lib/btfhub
+        attachMode: raw_tp
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].args
+          content: --kernel-btf=/etc/tcplens/btf
+      - contains:
+          path: spec.template.spec.containers[0].args
+          content: --attach-mode=raw_tp
+      - contains:
+          path: spec.template.spec.containers[0].volumeMounts
+          content:
+            name: kernel-btf
+            mountPath: /etc/tcplens/btf
+            readOnly: true
+      - contains:
+          path: spec.template.spec.volumes
+          content:
+            name: kernel-btf
+            hostPath:
+              path: /var/lib/btfhub
+              type: Directory
+
+  - it: mounts no kernel BTF by default
+    asserts:
+      - notContains:
+          path: spec.template.spec.containers[0].args
+          content: --kernel-btf=/etc/tcplens/btf
+      - lengthEqual:
+          path: spec.template.spec.volumes
+          count: 1

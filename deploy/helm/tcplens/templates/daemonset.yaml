@@ -58,6 +58,9 @@ spec:
             - --log-level={{ .Values.agent.logLevel }}
             - --kubernetes=true
             - --cgroup-root=/host/sys/fs/cgroup
+            {{- if .Values.agent.kernelBTFHostPath }}
+            - --kernel-btf=/etc/tcplens/btf
+            {{- end }}
             {{- if .Values.agent.enablePprof }}
             - --enable-pprof
             {{- end }}
@@ -119,11 +122,22 @@ spec:
             - name: cgroup
               mountPath: /host/sys/fs/cgroup
               readOnly: true
+            {{- if .Values.agent.kernelBTFHostPath }}
+            - name: kernel-btf
+              mountPath: /etc/tcplens/btf
+              readOnly: true
+            {{- end }}
       volumes:
         - name: cgroup
           hostPath:
             path: {{ .Values.hostCgroupPath }}
             type: Directory
+        {{- with .Values.agent.kernelBTFHostPath }}
+        - name: kernel-btf
+          hostPath:
+            path: {{ . }}
+            type: Directory
+        {{- end }}
       {{- with .Values.nodeSelector }}
       nodeSelector:
         {{- toYaml . | nindent 8 }}

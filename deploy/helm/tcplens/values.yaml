@@ -28,8 +28,11 @@ agent:
   idleTimeout: 15m
   # -- Sample the RTT of one received segment in N; 0 disables RTT.
   rttSampleRate: 8
-  # -- Kernel hook type: auto, tp_btf or fentry.
+  # -- Kernel hook type: auto, tp_btf, fentry or raw_tp.
   attachMode: auto
+  # -- Node directory holding <kernel release>.btf files (from BTFHub), for nodes whose kernel
+  # was built without BTF. Mounted read-only and passed as --kernel-btf. Empty: not mounted.
+  kernelBTFHostPath: ""
   # -- Log level: debug, info, warn or error.
   logLevel: info
   # -- Serve Go profiling endpoints under /debug/pprof/.

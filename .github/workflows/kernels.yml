@@ -30,8 +30,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # LTS series from the oldest supported one, and the latest stable release.
-        kernel: ["5.10", "5.15", "6.1", "6.6", "6.12", "stable"]
+        # LTS series from the oldest supported one, and the latest stable release. 5.4 has no
+        # tp_btf or fentry and no bpf_probe_read_kernel: it runs the raw_tp programs, the path
+        # kernels without built-in BTF take with a BTFHub file.
+        kernel: ["5.4", "5.10", "5.15", "6.1", "6.6", "6.12", "stable"]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
