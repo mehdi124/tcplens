@@ -61,6 +61,7 @@ static __always_inline __u32 hist_slot(__u64 v_us)
 static __always_inline void hist_record(void *map, const void *key, __u64 v_us)
 {
 	struct hist *h = bpf_map_lookup_elem(map, key);
+	__u32 slot;
 
 	if (!h) {
 		struct hist zero = {};
@@ -71,7 +72,15 @@ static __always_inline void hist_record(void *map, const void *key, __u64 v_us)
 		if (!h)
 			return;
 	}
-	h->slots[hist_slot(v_us)] += 1;
+	slot = hist_slot(v_us);
+	/*
+	 * hist_slot already clamps, but older clang (14) can move the clamp where the verifier no
+	 * longer sees it and the access is rejected as unbounded. The barrier makes the compiler
+	 * forget what it knows about slot, so this check stays next to the access.
+	 */
+	barrier_var(slot);
+	if (slot < TCPLENS_HIST_SLOTS)
+		h->slots[slot] += 1;
 	h->sum_us += v_us;
 }
 
