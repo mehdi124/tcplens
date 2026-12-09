@@ -10,4 +10,5 @@ package bpf
 //go:generate go run github.com/cilium/ebpf/cmd/bpf2go -tags linux -target bpfel -type flow_key -type reset_direction -cc clang -cflags "-O2 -g -Wall -Werror" reset ../../bpf/reset.bpf.c -- -I../../bpf -I../../bpf/headers
 //go:generate go run github.com/cilium/ebpf/cmd/bpf2go -tags linux -target bpfel -type flow_key -cc clang -cflags "-O2 -g -Wall -Werror" drop ../../bpf/drop.bpf.c -- -I../../bpf -I../../bpf/headers
 //go:generate go run github.com/cilium/ebpf/cmd/bpf2go -tags linux -target bpfel -type flow_key -type hist -type dns_query -type dns_request -cc clang -cflags "-O2 -g -Wall -Werror" dns ../../bpf/dns.bpf.c -- -I../../bpf -I../../bpf/headers
+//go:generate go run github.com/cilium/ebpf/cmd/bpf2go -tags linux -target bpfel -type lpm_v4 -type lpm_v6 -type xdp_source -type xdp_stat_key -type xdp_rule -type xdp_verdict -cc clang -cflags "-O2 -g -Wall -Werror" xdp ../../bpf/xdp.bpf.c -- -I../../bpf -I../../bpf/headers
 //go:generate go run github.com/cilium/ebpf/cmd/bpf2go -tags linux -target bpfel -type hist -cc clang -cflags "-O2 -g -Wall -Werror" histtest ../../bpf/testing/hist_test.bpf.c -- -I../../bpf -I../../bpf/headers

@@ -40,6 +40,14 @@ func main() {
 	}
 }
 
+// xdpStatus is an XDP filter with one counter, so the XDP metrics are listed.
+type xdpStatus struct{}
+
+func (xdpStatus) Counts() ([]metrics.XDPCount, error) {
+	return []metrics.XDPCount{{Interface: "eth0", Verdict: "passed", Packets: 1}}, nil
+}
+func (xdpStatus) Rules() int { return 0 }
+
 // family is one exported metric.
 type family struct {
 	name, typ, help string
@@ -61,6 +69,7 @@ func gather(schema metrics.Schema) ([]family, error) {
 	m.ObserveRTT(l, hist.Hist{})
 	m.ObserveDNS(l, hist.Hist{})
 	m.AddDNSTimeouts(l, 1)
+	m.EnableXDP(xdpStatus{}, false)
 	m.ObserveCollect(time.Millisecond, nil)
 
 	mfs, err := m.Registry().Gather()
@@ -168,6 +177,8 @@ func Render() ([]byte, error) {
 		}
 		p("| `%s` | %s | %s | %s |\n", f.name, f.typ, codeList("", f.labels), f.help)
 	}
+	p("\nWith the [XDP filter](./features/xdp.md) enabled (`--xdp-interfaces`), `tcplens_xdp_*` metrics\n")
+	p("are added; `verdict` is `passed`, `blocked` or `rate_limited`.\n")
 	p("\nThe agent also exports the standard `go_*` and `process_*` metrics of the Prometheus Go\n")
 	p("client.\n")
 	return b.Bytes(), nil

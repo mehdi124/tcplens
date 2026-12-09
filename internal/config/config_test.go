@@ -103,6 +103,8 @@ func TestParseErrors(t *testing.T) {
 		{"too many flows", []string{"--max-flows", "99999999"}, nil, "max flows 99999999"},
 		{"rtt sample rate too high", []string{"--rtt-sample-rate", "99999999"}, nil, "rtt sample rate"},
 		{"bad attach mode", []string{"--attach-mode", "kprobe"}, nil, "unknown attach mode"},
+		{"xdp rules without interfaces", []string{"--xdp-rules", "/r"}, nil, "need --xdp-interfaces"},
+		{"xdp interfaces without rules", []string{"--xdp-interfaces", "eth0"}, nil, "needs --xdp-rules or --xdp-rate-limit"},
 		{"too many peers", []string{"--max-peers", "1000000"}, nil, "max peers"},
 		{"idle timeout too short", []string{"--idle-timeout", "5s"}, nil, "idle timeout"},
 		{"bad kubernetes mode", []string{"--kubernetes", "yes"}, nil, "invalid kubernetes mode"},
@@ -158,5 +160,17 @@ func TestKubernetesEnabled(t *testing.T) {
 		if got := c.KubernetesEnabled(tt.inCluster); got != tt.want {
 			t.Errorf("%+v in cluster %v: got %v", c, tt.inCluster, got)
 		}
+	}
+}
+
+func TestParseXDP(t *testing.T) {
+	cfg, err := Parse([]string{"--xdp-interfaces", " eth0, ens5 ,", "--xdp-rate-limit", "1000"},
+		env(map[string]string{"TCPLENS_XDP_RULES": "/etc/tcplens/xdp/rules", "TCPLENS_XDP_DRY_RUN": "true"}), io.Discard)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(cfg.XDPInterfaces) != 2 || cfg.XDPInterfaces[0] != "eth0" || cfg.XDPInterfaces[1] != "ens5" ||
+		cfg.XDPRateLimit != 1000 || cfg.XDPRules != "/etc/tcplens/xdp/rules" || !cfg.XDPDryRun {
+		t.Errorf("unexpected XDP config: %+v", cfg)
 	}
 }

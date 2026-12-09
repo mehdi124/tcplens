@@ -53,6 +53,10 @@ type Config struct {
 	AttachMode         bpf.AttachMode
 	KernelBTF          string
 	DNS                bool
+	XDPInterfaces      []string
+	XDPRules           string
+	XDPRateLimit       uint64
+	XDPDryRun          bool
 	LogLevel           slog.Level
 	EnablePprof        bool
 	EphemeralRangePath string
@@ -73,10 +77,11 @@ type Config struct {
 // Usage and parse errors are written to output. It returns flag.ErrHelp for -h/--help.
 func Parse(args []string, getenv func(string) string, output io.Writer) (Config, error) {
 	var (
-		cfg         Config
-		logLevel    string
-		attachMode  string
-		otlpHeaders string
+		cfg           Config
+		logLevel      string
+		attachMode    string
+		xdpInterfaces string
+		otlpHeaders   string
 	)
 	fs := flag.NewFlagSet("tcplens-agent", flag.ContinueOnError)
 	fs.SetOutput(output)
@@ -94,6 +99,13 @@ func Parse(args []string, getenv func(string) string, output io.Writer) (Config,
 		"kernel hook type: auto (tp_btf, falling back to fentry, then raw_tp), tp_btf, fentry or raw_tp")
 	fs.BoolVar(&cfg.DNS, "dns", false,
 		"measure DNS request latency over UDP; reads the IP and UDP headers of every packet and the first 4 bytes of DNS messages")
+	fs.StringVar(&xdpInterfaces, "xdp-interfaces", "",
+		"attach the XDP packet filter to these interfaces (comma separated); empty disables it. It can drop packets")
+	fs.StringVar(&cfg.XDPRules, "xdp-rules", "",
+		"XDP rules file: one \"[block|allow] <address or prefix>\" per line, reloaded when it changes")
+	fs.Uint64Var(&cfg.XDPRateLimit, "xdp-rate-limit", 0,
+		"XDP: most packets per second accepted from one source address; sources with an allow rule are exempt. 0 disables")
+	fs.BoolVar(&cfg.XDPDryRun, "xdp-dry-run", false, "XDP: count what would be dropped, but pass every packet")
 	fs.StringVar(&cfg.KernelBTF, "kernel-btf", "",
 		"BTF file of the running kernel, or a directory of <kernel release>.btf files, for kernels built without BTF (BTFHub)")
 	fs.StringVar(&logLevel, "log-level", "info", "log level: debug, info, warn or error")
@@ -133,6 +145,11 @@ func Parse(args []string, getenv func(string) string, output io.Writer) (Config,
 		return Config{}, err
 	}
 	cfg.AttachMode = mode
+	for _, name := range strings.Split(xdpInterfaces, ",") {
+		if name = strings.TrimSpace(name); name != "" {
+			cfg.XDPInterfaces = append(cfg.XDPInterfaces, name)
+		}
+	}
 	if cfg.OTLPHeaders, err = otlp.ParseHeaders(otlpHeaders); err != nil {
 		return Config{}, fmt.Errorf("invalid --otlp-headers: %w", err)
 	}
@@ -195,6 +212,12 @@ func (c Config) Validate() error {
 	}
 	if c.MaxFlows < MinMaxFlows || c.MaxFlows > MaxMaxFlows {
 		errs = append(errs, fmt.Errorf("max flows %d must be between %d and %d", c.MaxFlows, MinMaxFlows, MaxMaxFlows))
+	}
+	switch {
+	case len(c.XDPInterfaces) == 0 && (c.XDPRules != "" || c.XDPRateLimit > 0 || c.XDPDryRun):
+		errs = append(errs, errors.New("--xdp-rules, --xdp-rate-limit and --xdp-dry-run need --xdp-interfaces"))
+	case len(c.XDPInterfaces) > 0 && c.XDPRules == "" && c.XDPRateLimit == 0:
+		errs = append(errs, errors.New("--xdp-interfaces needs --xdp-rules or --xdp-rate-limit"))
 	}
 	if c.MaxPeers > MaxMaxPeers {
 		errs = append(errs, fmt.Errorf("max peers %d must be at most %d", c.MaxPeers, MaxMaxPeers))

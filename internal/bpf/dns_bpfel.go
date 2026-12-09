@@ -58,8 +58,8 @@ const (
 	dnsProgHandleDnsEgressRaw  = "handle_dns_egress_raw"
 	dnsProgHandleDnsIngress    = "handle_dns_ingress"
 	dnsProgHandleDnsIngressRaw = "handle_dns_ingress_raw"
-	dnsVarUnusedDnsPending     = "unused_dns_pending"
 	dnsVarUnusedDnsQuery       = "unused_dns_query"
+	dnsVarUnusedDnsRequest     = "unused_dns_request"
 )
 
 // loadDns returns the embedded CollectionSpec for dns.
@@ -123,8 +123,8 @@ type dnsMapSpecs struct {
 //
 // It can be passed ebpf.CollectionSpec.Assign.
 type dnsVariableSpecs struct {
-	UnusedDnsPending *ebpf.VariableSpec `ebpf:"unused_dns_pending"`
 	UnusedDnsQuery   *ebpf.VariableSpec `ebpf:"unused_dns_query"`
+	UnusedDnsRequest *ebpf.VariableSpec `ebpf:"unused_dns_request"`
 }
 
 // dnsObjects contains all objects after they have been loaded into the kernel.
@@ -164,8 +164,8 @@ func (m *dnsMaps) Close() error {
 //
 // It can be passed to loadDnsObjects or ebpf.CollectionSpec.LoadAndAssign.
 type dnsVariables struct {
-	UnusedDnsPending *ebpf.Variable `ebpf:"unused_dns_pending"`
 	UnusedDnsQuery   *ebpf.Variable `ebpf:"unused_dns_query"`
+	UnusedDnsRequest *ebpf.Variable `ebpf:"unused_dns_request"`
 }
 
 // dnsPrograms contains all programs after they have been loaded into the kernel.

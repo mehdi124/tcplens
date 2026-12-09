@@ -124,6 +124,13 @@ func run(ctx context.Context, args []string, getenv func(string) string, stdout,
 	logger.Info("labeling flows", "mode", schema.Name(), "max_peers", cfg.MaxPeers, "idle_timeout", cfg.IdleTimeout.String())
 
 	m := metrics.New(info, kernel, schema)
+	if len(cfg.XDPInterfaces) > 0 {
+		stopXDP, err := startXDP(cfg, m, logger)
+		if err != nil {
+			return err
+		}
+		defer stopXDP()
+	}
 	if stop, err := startOTLP(ctx, cfg, getenv, info.Version, m, logger); err != nil {
 		return err
 	} else if stop != nil {
