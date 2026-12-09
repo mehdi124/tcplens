@@ -22,10 +22,10 @@ entries:
       artifacthub.io/prerelease: "true"
     apiVersion: v2
     appVersion: 0.2.0-rc.1
-    created: "2026-12-09T09:45:55.692561228Z"
+    created: "2026-12-09T13:14:53.330347913Z"
     description: eBPF TCP latency and retransmit metrics for every Kubernetes pod,
       with no sidecars.
-    digest: 4f39e5b9fbe277a733f288527a6c16c1ef70fb3ffe2664cf0dcc02eb98fe9671
+    digest: eb7bb305d605f58ea0ed3b2a7679ab5e408c42da946aa54f20ac8f94b72fdf7b
     home: https://github.com/mehdi124/tcplens
     icon: https://raw.githubusercontent.com/mehdi124/tcplens/main/docs/assets/logo.svg
     keywords:
@@ -90,4 +90,4 @@ entries:
     urls:
     - https://github.com/mehdi124/tcplens/releases/download/v0.1.0/tcplens-0.1.0.tgz
     version: 0.1.0
-generated: "2026-12-09T13:13:30.293821245Z"
+generated: "2026-12-09T13:14:53.329374297Z"
