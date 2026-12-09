@@ -1,0 +1,48 @@
+apiVersion: v1
+entries:
+  tcplens:
+  - annotations:
+      artifacthub.io/category: monitoring-logging
+      artifacthub.io/images: |
+        - name: tcplens
+          image: ghcr.io/mehdi124/tcplens:v0.1.0
+          platforms:
+            - linux/amd64
+            - linux/arm64
+      artifacthub.io/license: Apache-2.0
+      artifacthub.io/links: |
+        - name: Documentation
+          url: https://github.com/mehdi124/tcplens/tree/main/docs
+        - name: Metrics reference
+          url: https://github.com/mehdi124/tcplens/blob/main/docs/metrics.md
+        - name: Grafana dashboard
+          url: https://github.com/mehdi124/tcplens/blob/main/docs/grafana.md
+        - name: Security
+          url: https://github.com/mehdi124/tcplens/blob/main/docs/security.md
+    apiVersion: v2
+    appVersion: 0.1.0
+    created: "2026-12-09T09:28:48.874826662Z"
+    description: eBPF TCP latency and retransmit metrics for every Kubernetes pod,
+      with no sidecars.
+    digest: f0adcc706a93cb8f38541182e0b367c5890d788c97aecd16c643ce29111ea873
+    home: https://github.com/mehdi124/tcplens
+    icon: https://raw.githubusercontent.com/mehdi124/tcplens/main/docs/assets/logo.svg
+    keywords:
+    - ebpf
+    - tcp
+    - network
+    - observability
+    - prometheus
+    - latency
+    kubeVersion: '>=1.27.0-0'
+    maintainers:
+    - name: mehdi124
+      url: https://github.com/mehdi124
+    name: tcplens
+    sources:
+    - https://github.com/mehdi124/tcplens
+    type: application
+    urls:
+    - https://github.com/mehdi124/tcplens/releases/download/v0.1.0/tcplens-0.1.0.tgz
+    version: 0.1.0
+generated: "2026-12-09T09:28:48.873087369Z"
