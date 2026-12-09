@@ -43,6 +43,7 @@ tcplens answers it from the kernel, continuously, for every pod:
 | [`tcplens_tcp_resets_total`](docs/features/resets.md) | Who is resetting connections? |
 | [`tcplens_tcp_connections_opened_total` / `_closed_total`](docs/features/connections.md) | Is a client opening a new connection for every request? |
 | [`tcplens_tcp_drops_total`](docs/features/drops.md) | Which packets does the kernel drop, and why: firewall, full backlog, closed port? |
+| [`tcplens_dns_request_duration_seconds`](docs/features/dns.md) (opt-in) | Which pods wait on slow or failing DNS, and which server answers? |
 
 Every series names both ends by pod and workload, so queries read like your architecture
 ([all metrics and labels](docs/metrics.md)):
@@ -182,7 +183,7 @@ capture or flow log tells you *why*.
 - [x] Helm chart, Grafana dashboard and signed multi-arch releases
 - [x] End-to-end tests with injected packet loss and delay, nightly kernel matrix
 - [ ] v0.1.0 release
-- [ ] DNS latency
+- [x] DNS latency over UDP (opt-in, `--dns`)
 - [x] Drop reasons from `skb:kfree_skb` (`tcp_drops_total{reason}`, Linux 5.17+)
 - [x] OTLP metrics export
 - [x] `kubectl tcplens top`: a live per-workload view in the terminal

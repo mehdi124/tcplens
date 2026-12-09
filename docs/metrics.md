@@ -10,11 +10,13 @@ change and is called out in the release notes.
 
 ## Flow metrics
 
-Flow metrics describe TCP traffic between a local socket and a peer. Each series carries
+Flow metrics describe TCP traffic, or DNS requests, between a local socket and a peer. Each series carries
 the [flow labels](#flow-labels) of both ends plus the labels listed here.
 
 | Metric | Type | Labels | Description |
 | --- | --- | --- | --- |
+| `tcplens_dns_request_duration_seconds` | histogram | flow labels, `rcode` | Time from a DNS query over UDP to its response, by local pod and remote workload (the DNS server) and response code. |
+| `tcplens_dns_timeouts_total` | counter | flow labels | DNS queries over UDP without a response within 5 seconds, by local pod and remote workload (the DNS server). |
 | `tcplens_tcp_connect_duration_seconds` | histogram | flow labels, `port`, `result` | Time from connect() to the end of the TCP handshake, by local pod and remote workload, remote port and result. |
 | `tcplens_tcp_connections_closed_total` | counter | flow labels, `port`, `role` | Established TCP connections that ended, by local pod and remote workload, service port and local role. |
 | `tcplens_tcp_connections_opened_total` | counter | flow labels, `port`, `role` | TCP connections that completed the handshake, by local pod and remote workload, service port and local role. |
@@ -46,6 +48,7 @@ found. Each local side gets at most `--max-peers` remote peers; the rest are cou
 | `result` | `ok`, `refused`, `timeout`, `unreachable`, `canceled`, `error` | Outcome of `connect()` |
 | `direction` | `sent`, `received` | Whether the local socket sent or received the reset |
 | `reason` | the kernel's `enum skb_drop_reason` names, lowercased without the `SKB_DROP_REASON_` prefix (`no_socket`, `tcp_csum`, `netfilter_drop`, ...); `other` above 254 | Why the kernel dropped the packet, see [drops](./features/drops.md) |
+| `rcode` | `noerror`, `formerr`, `servfail`, `nxdomain`, `notimp`, `refused`, or `rcode_<n>` | DNS response code, see [DNS latency](./features/dns.md) |
 | `remote_kind` | `deployment`, `statefulset`, `daemonset`, `replicaset`, `job`, `cronjob`, `static`, `pod`, `service`, `node`, `loopback`, `external`, `other`, or a custom controller kind, lowercased | What the peer is, see [Kubernetes labels](./features/kubernetes-labels.md#remote_kind) |
 | `local_workload` | a workload name, or `host` | `host` for sockets outside pods, such as the kubelet's |
 | `remote_workload` | a workload, Service or node name, an IP address, `localhost` or `other` | Name of the peer |

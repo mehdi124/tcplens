@@ -11,6 +11,7 @@ it exports, example PromQL queries and known limits.
 | [Connection churn](./connections.md) | `tcplens_tcp_connections_opened_total`, `tcplens_tcp_connections_closed_total` | `sock:inet_sock_set_state` (`tcp_set_state`) |
 | [TCP resets](./resets.md) | `tcplens_tcp_resets_total` | `tcp:tcp_send_reset`, `tcp:tcp_receive_reset` (`tcp_send_active_reset`, `tcp_reset`) |
 | [TCP drops](./drops.md) | `tcplens_tcp_drops_total` | `skb:kfree_skb` (none; Linux 5.17+) |
+| [DNS latency](./dns.md) (opt-in) | `tcplens_dns_request_duration_seconds`, `tcplens_dns_timeouts_total` | `net:net_dev_queue`, `net:netif_receive_skb` (raw_tp) |
 
 Exporting:
 

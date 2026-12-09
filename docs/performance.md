@@ -47,6 +47,7 @@ within the run-to-run noise of a loopback benchmark.
 | Distinct peers and services | Map entries and series | `--max-peers`, `--max-flows`, `--idle-timeout` |
 | Pods on the node (Kubernetes) | Series per pod; informer cache size grows with the cluster | — |
 | Collection interval | Map reads per second | `--collect-interval` (default 5 s) |
+| Packets per second, with `--dns` | Two programs run for every packet sent and received and read its IP header; the measurements above are without it | `--dns` (default off) |
 
 Bulk transfers on long-lived connections cost almost nothing: there are no per-byte hooks, and
 retransmit and reset hooks only run when those events happen.
