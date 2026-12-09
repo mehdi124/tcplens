@@ -4,6 +4,7 @@ package bpf
 
 import (
 	"encoding/binary"
+	"errors"
 	"net"
 	"net/netip"
 	"strings"
@@ -179,7 +180,7 @@ func TestBPFXDPBadInterface(t *testing.T) {
 	if _, err := LoadXDP(XDPOptions{Interfaces: []string{"tcplens-missing0"}}); err == nil {
 		t.Error("attached to a missing interface")
 	}
-	if _, err := LoadXDP(XDPOptions{}); err != ErrNoXDPInterfaces {
+	if _, err := LoadXDP(XDPOptions{}); !errors.Is(err, ErrNoXDPInterfaces) {
 		t.Errorf("no interfaces: %v", err)
 	}
 }

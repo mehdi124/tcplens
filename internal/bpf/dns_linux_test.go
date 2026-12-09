@@ -15,7 +15,7 @@ import (
 
 // dnsMessage builds a DNS header with one question for example.com.
 func dnsMessage(id uint16, response bool, rcode uint8) []byte {
-	msg := make([]byte, 12)
+	msg := make([]byte, 12, 29)
 	binary.BigEndian.PutUint16(msg[0:], id)
 	flags := uint16(0x0100) // recursion desired
 	if response {

@@ -137,7 +137,7 @@ func parsePrefix(s string) (netip.Prefix, error) {
 
 // ReadFile parses a rules file.
 func ReadFile(path string) ([]Rule, error) {
-	f, err := os.Open(path)
+	f, err := os.Open(path) //nolint:gosec // path is the operator-configured --xdp-rules file
 	if err != nil {
 		return nil, err
 	}

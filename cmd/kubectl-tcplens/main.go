@@ -31,11 +31,11 @@ Run "kubectl tcplens top --help" for the flags of top.
 
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
 	newScraper := func(o topOptions) (scraper, error) {
 		return newKubeScraper(o.kubeconfig, o.context, o.agentNamespace, o.selector)
 	}
 	err := run(ctx, os.Args[1:], os.Stdout, os.Stderr, newScraper)
+	stop()
 	switch {
 	case err == nil, errors.Is(err, flag.ErrHelp):
 	case errors.Is(err, context.Canceled):

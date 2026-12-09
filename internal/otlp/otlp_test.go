@@ -118,7 +118,7 @@ func checkExport(t *testing.T, r *receiver) {
 }
 
 func keys(m map[string]*metricpb.Metric) []string {
-	var out []string
+	out := make([]string, 0, len(m))
 	for k := range m {
 		out = append(out, k)
 	}

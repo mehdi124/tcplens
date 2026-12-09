@@ -91,7 +91,7 @@ func watchXDPRules(ctx context.Context, path string, last []byte, x xdpFilter, l
 			return
 		case <-ticker.C:
 		}
-		content, err := os.ReadFile(path)
+		content, err := os.ReadFile(path) //nolint:gosec // operator-configured --xdp-rules file
 		if err != nil {
 			logger.Warn("reading XDP rules; keeping the current ones", "path", path, "error", err)
 			continue
