@@ -182,7 +182,7 @@ capture or flow log tells you *why*.
 - [x] Pod and workload labels with bounded cardinality
 - [x] Helm chart, Grafana dashboard and signed multi-arch releases
 - [x] End-to-end tests with injected packet loss and delay, nightly kernel matrix
-- [ ] v0.1.0 release
+- [x] v0.1.0 release
 - [x] DNS latency over UDP (opt-in, `--dns`)
 - [x] XDP packet filter: source blocklist and per-source rate limit (opt-in, [details](docs/features/xdp.md))
 - [x] Drop reasons from `skb:kfree_skb` (`tcp_drops_total{reason}`, Linux 5.17+)

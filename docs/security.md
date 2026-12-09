@@ -31,10 +31,10 @@ The container drops every capability and adds back three:
 
 `CAP_SYS_ADMIN` is not needed: kernels since 5.8 split BPF permissions out of it, which is why
 5.8 is the minimum version without it. On older kernels, supported with a
-[BTF file](./features/btfhub.md), the agent needs `CAP_SYS_ADMIN` as well. The process runs as user 0 inside the container because
-Kubernetes only grants added capabilities to root processes; with every other capability
-dropped, that root cannot change file ownership, mount file systems, load kernel modules or
-trace other processes.
+[BTF file](./features/btfhub.md), the agent needs `CAP_SYS_ADMIN` as well. The process runs as
+user 0 inside the container because Kubernetes only grants added capabilities to root
+processes; with every other capability dropped, that root cannot change file ownership, mount
+file systems, load kernel modules or trace other processes.
 
 | Setting | Value |
 | --- | --- |

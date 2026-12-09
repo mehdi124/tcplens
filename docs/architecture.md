@@ -163,4 +163,5 @@ See [security](./security.md) for the full model.
   is aggregated in the kernel. tcplens cannot list individual connections; tools that capture
   flow logs do that.
 - **No L7.** HTTP and gRPC are out of scope; tcplens stays at the TCP layer.
-- **No enforcement.** All hooks are read-only.
+- **No enforcement by default.** The tracing hooks are read-only. Only the opt-in
+  [XDP filter](./features/xdp.md) drops packets, and it starts in dry run.
