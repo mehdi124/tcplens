@@ -53,4 +53,12 @@ int BPF_PROG(handle_retransmit_fentry, struct sock *sk)
 	return 0;
 }
 
+/* For kernels without built-in BTF: the tracepoint as a raw tracepoint (see connect.bpf.c). */
+SEC("raw_tp/tcp_retransmit_skb")
+int BPF_PROG(handle_retransmit_raw, struct sock *sk)
+{
+	count_retransmit(sk);
+	return 0;
+}
+
 char LICENSE[] SEC("license") = "Dual BSD/GPL";

@@ -6,11 +6,17 @@ import (
 	"errors"
 	"fmt"
 
+	"os"
+	"path/filepath"
+	"strings"
+
 	"github.com/cilium/ebpf"
+	"github.com/cilium/ebpf/asm"
 	"github.com/cilium/ebpf/btf"
 	"github.com/cilium/ebpf/features"
 	"github.com/cilium/ebpf/link"
 	"github.com/cilium/ebpf/rlimit"
+	"golang.org/x/sys/unix"
 
 	"github.com/mehdi124/tcplens/internal/flow"
 	"github.com/mehdi124/tcplens/internal/hist"
@@ -30,8 +36,8 @@ var (
 // hook is one way to attach a program.
 type hook struct {
 	program    string // program name in the object
-	target     string // tracepoint or kernel function, as exported in program info
-	attachType string // "tp_btf" or "fentry"
+	target     string // category:tracepoint or kernel function, as exported in program info
+	attachType string // "tp_btf", "fentry" or "raw_tp"
 }
 
 // feature is one object file: its maps and the programs to attach.
@@ -57,6 +63,7 @@ func allFeatures() []feature {
 			attach: [][]hook{{
 				{program: "handle_retransmit", target: "tcp:tcp_retransmit_skb", attachType: "tp_btf"},
 				{program: "handle_retransmit_fentry", target: "tcp_retransmit_skb", attachType: "fentry"},
+				{program: "handle_retransmit_raw", target: "tcp:tcp_retransmit_skb", attachType: "raw_tp"},
 			}},
 		},
 		{
@@ -66,6 +73,7 @@ func allFeatures() []feature {
 			attach: [][]hook{{
 				{program: "handle_set_state", target: "sock:inet_sock_set_state", attachType: "tp_btf"},
 				{program: "handle_set_state_fentry", target: "tcp_set_state", attachType: "fentry"},
+				{program: "handle_set_state_raw", target: "sock:inet_sock_set_state", attachType: "raw_tp"},
 			}},
 		},
 		{
@@ -75,6 +83,7 @@ func allFeatures() []feature {
 			attach: [][]hook{{
 				{program: "handle_tcp_probe", target: "tcp:tcp_probe", attachType: "tp_btf"},
 				{program: "handle_rcv_established_fentry", target: "tcp_rcv_established", attachType: "fentry"},
+				{program: "handle_tcp_probe_raw", target: "tcp:tcp_probe", attachType: "raw_tp"},
 			}},
 			enabled: func(o Options) bool { return o.RTTSampleRate > 0 },
 			configure: func(spec *ebpf.CollectionSpec, o Options) error {
@@ -89,10 +98,12 @@ func allFeatures() []feature {
 				{
 					{program: "handle_send_reset", target: "tcp:tcp_send_reset", attachType: "tp_btf"},
 					{program: "handle_send_reset_fentry", target: "tcp_send_active_reset", attachType: "fentry"},
+					{program: "handle_send_reset_raw", target: "tcp:tcp_send_reset", attachType: "raw_tp"},
 				},
 				{
 					{program: "handle_receive_reset", target: "tcp:tcp_receive_reset", attachType: "tp_btf"},
 					{program: "handle_receive_reset_fentry", target: "tcp_reset", attachType: "fentry"},
+					{program: "handle_receive_reset_raw", target: "tcp:tcp_receive_reset", attachType: "raw_tp"},
 				},
 			},
 		},
@@ -131,21 +142,71 @@ type Programs struct {
 	failures []FeatureError
 }
 
+// forceLegacyProbeRead makes raw_tp programs use bpf_probe_read even where
+// bpf_probe_read_kernel exists, so tests exercise the path older kernels take.
+var forceLegacyProbeRead bool
+
+// builtinBTFPath is where a kernel built with CONFIG_DEBUG_INFO_BTF exposes its BTF.
+const builtinBTFPath = "/sys/kernel/btf/vmlinux"
+
+// loadEnv is what every program load of one Load shares.
+type loadEnv struct {
+	opts Options
+	// types describes the kernel for CO-RE relocations; nil uses the kernel's own BTF.
+	types *btf.Spec
+	// builtinBTF reports whether the kernel has BTF of its own, which tp_btf and fentry need.
+	builtinBTF bool
+	// legacyProbeRead replaces bpf_probe_read_kernel (Linux 5.5+) by bpf_probe_read in raw_tp
+	// programs.
+	legacyProbeRead bool
+}
+
+// allows reports whether a hook of attachType may be tried.
+func (e loadEnv) allows(attachType string) bool {
+	if !e.opts.AttachMode.allows(attachType) {
+		return false
+	}
+	return e.builtinBTF || attachType == "raw_tp"
+}
+
 // Load checks kernel support, then loads and attaches every feature it can. A feature that
 // fails is reported by Failures; Load only fails if no feature works. Call Close to detach.
 func Load(opts Options) (_ *Programs, err error) {
 	opts = opts.withDefaults()
+	env := loadEnv{opts: opts}
 
-	if _, err := btf.LoadKernelSpec(); err != nil {
-		return nil, fmt.Errorf("%w: %w", ErrNoBTF, err)
+	// tp_btf and fentry need BTF loaded into the kernel. CO-RE relocations only need a
+	// description of the kernel's types: a BTF file, or a vmlinux with debug info that
+	// btf.LoadKernelSpec finds in /boot or /lib/modules.
+	_, err = os.Stat(builtinBTFPath)
+	env.builtinBTF = err == nil
+	switch {
+	case opts.KernelBTF != "":
+		path, err := kernelBTFFile(opts.KernelBTF)
+		if err != nil {
+			return nil, err
+		}
+		if env.types, err = btf.LoadSpec(path); err != nil {
+			return nil, fmt.Errorf("load kernel BTF %s: %w", path, err)
+		}
+	case !env.builtinBTF:
+		if _, err := btf.LoadKernelSpec(); err != nil {
+			return nil, fmt.Errorf("%w: %w", ErrNoBTF, err)
+		}
 	}
 	// Kernels before 5.11 account BPF memory against RLIMIT_MEMLOCK.
 	if err := rlimit.RemoveMemlock(); err != nil {
 		return nil, fmt.Errorf("remove memlock limit: %w", err)
 	}
-	if err := features.HaveProgramType(ebpf.Tracing); err != nil {
+	progType := ebpf.Tracing
+	if !env.builtinBTF || opts.AttachMode == AttachRawTP {
+		progType = ebpf.RawTracepoint
+	}
+	if err := features.HaveProgramType(progType); err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrNoTracing, err)
 	}
+	env.legacyProbeRead = forceLegacyProbeRead ||
+		features.HaveProgramHelper(ebpf.RawTracepoint, asm.FnProbeReadKernel) != nil
 
 	p := &Programs{maps: map[string]*ebpf.Map{}}
 	defer func() {
@@ -158,7 +219,7 @@ func Load(opts Options) (_ *Programs, err error) {
 		if f.enabled != nil && !f.enabled(opts) {
 			continue
 		}
-		if err := p.loadFeature(f, opts); err != nil {
+		if err := p.loadFeature(f, env); err != nil {
 			p.failures = append(p.failures, FeatureError{Feature: f.name, Err: err})
 		}
 	}
@@ -175,7 +236,8 @@ func Load(opts Options) (_ *Programs, err error) {
 
 // loadFeature creates the feature's maps, then loads and attaches one program per attachment
 // point. On failure everything it created is released.
-func (p *Programs) loadFeature(f feature, opts Options) (err error) {
+func (p *Programs) loadFeature(f feature, env loadEnv) (err error) {
+	opts := env.opts
 	spec, err := f.spec()
 	if err != nil {
 		return fmt.Errorf("parse object: %w", err)
@@ -196,7 +258,9 @@ func (p *Programs) loadFeature(f feature, opts Options) (err error) {
 	// Maps first, without programs, so every program candidate shares them.
 	mapsOnly := spec.Copy()
 	mapsOnly.Programs = nil
-	coll, err := ebpf.NewCollection(mapsOnly)
+	coll, err := ebpf.NewCollectionWithOptions(mapsOnly, ebpf.CollectionOptions{
+		Programs: ebpf.ProgramOptions{KernelTypes: env.types},
+	})
 	if err != nil {
 		return fmt.Errorf("create maps: %w", err)
 	}
@@ -219,7 +283,7 @@ func (p *Programs) loadFeature(f feature, opts Options) (err error) {
 	}()
 
 	for _, candidates := range f.attach {
-		prog, l, h, err := attachFirst(spec, coll.Maps, candidates, opts.AttachMode)
+		prog, l, h, err := attachFirst(spec, coll.Maps, candidates, env)
 		if err != nil {
 			return err
 		}
@@ -237,19 +301,26 @@ func (p *Programs) loadFeature(f feature, opts Options) (err error) {
 	return nil
 }
 
-// attachFirst loads and attaches the first candidate allowed by mode that works.
-func attachFirst(spec *ebpf.CollectionSpec, maps map[string]*ebpf.Map, candidates []hook, mode AttachMode) (*ebpf.Program, link.Link, hook, error) {
+// attachFirst loads and attaches the first allowed candidate that works.
+func attachFirst(spec *ebpf.CollectionSpec, maps map[string]*ebpf.Map, candidates []hook, env loadEnv) (*ebpf.Program, link.Link, hook, error) {
 	errs := make([]error, 0, len(candidates))
 	for _, h := range candidates {
-		if !mode.allows(h.attachType) {
+		if !env.allows(h.attachType) {
 			continue
 		}
-		prog, err := loadProgram(spec, maps, h.program)
+		prog, err := loadProgram(spec, maps, h.program, env)
 		if err != nil {
 			errs = append(errs, fmt.Errorf("load %s (%s %s): %w", h.program, h.attachType, h.target, err))
 			continue
 		}
-		l, err := link.AttachTracing(link.TracingOptions{Program: prog})
+		var l link.Link
+		if h.attachType == "raw_tp" {
+			// Raw tracepoints are named without their category.
+			_, name, _ := strings.Cut(h.target, ":")
+			l, err = link.AttachRawTracepoint(link.RawTracepointOptions{Name: name, Program: prog})
+		} else {
+			l, err = link.AttachTracing(link.TracingOptions{Program: prog})
+		}
 		if err != nil {
 			_ = prog.Close()
 			if h.attachType == "fentry" && errors.Is(err, ebpf.ErrNotSupported) {
@@ -262,20 +333,30 @@ func attachFirst(spec *ebpf.CollectionSpec, maps map[string]*ebpf.Map, candidate
 		return prog, l, h, nil
 	}
 	if len(errs) == 0 {
-		return nil, nil, hook{}, fmt.Errorf("no %s hook available", mode)
+		if !env.builtinBTF {
+			return nil, nil, hook{}, errors.New("no raw_tp hook available (tp_btf and fentry need BTF built into the kernel)")
+		}
+		return nil, nil, hook{}, fmt.Errorf("no %s hook available", env.opts.AttachMode)
 	}
 	return nil, nil, hook{}, errors.Join(errs...)
 }
 
 // loadProgram loads one program of spec, wired to the already created maps.
-func loadProgram(spec *ebpf.CollectionSpec, maps map[string]*ebpf.Map, name string) (*ebpf.Program, error) {
+func loadProgram(spec *ebpf.CollectionSpec, maps map[string]*ebpf.Map, name string, env loadEnv) (*ebpf.Program, error) {
 	ps, ok := spec.Programs[name]
 	if !ok {
 		return nil, fmt.Errorf("program %q missing from object", name)
 	}
+	ps = ps.Copy()
+	if env.legacyProbeRead && ps.Type == ebpf.RawTracepoint {
+		useLegacyProbeRead(ps.Instructions)
+	}
 	one := spec.Copy()
-	one.Programs = map[string]*ebpf.ProgramSpec{name: ps.Copy()}
-	coll, err := ebpf.NewCollectionWithOptions(one, ebpf.CollectionOptions{MapReplacements: maps})
+	one.Programs = map[string]*ebpf.ProgramSpec{name: ps}
+	coll, err := ebpf.NewCollectionWithOptions(one, ebpf.CollectionOptions{
+		MapReplacements: maps,
+		Programs:        ebpf.ProgramOptions{KernelTypes: env.types},
+	})
 	if err != nil {
 		return nil, verifierDetail(err)
 	}
@@ -285,6 +366,39 @@ func loadProgram(spec *ebpf.CollectionSpec, maps map[string]*ebpf.Map, name stri
 		return nil, fmt.Errorf("program %q not created", name)
 	}
 	return prog, nil
+}
+
+// useLegacyProbeRead replaces calls to bpf_probe_read_kernel, which Linux 5.5 added and the
+// CO-RE read macros use, by bpf_probe_read, which takes the same arguments. On x86 and arm64,
+// the architectures tcplens is built for, it reads kernel memory the same way.
+func useLegacyProbeRead(insns asm.Instructions) {
+	for i := range insns {
+		if insns[i].IsBuiltinCall() && insns[i].Constant == int64(asm.FnProbeReadKernel) {
+			insns[i].Constant = int64(asm.FnProbeRead)
+		}
+	}
+}
+
+// kernelBTFFile resolves Options.KernelBTF: a file, or a directory holding
+// <kernel release>.btf.
+func kernelBTFFile(path string) (string, error) {
+	fi, err := os.Stat(path)
+	if err != nil {
+		return "", fmt.Errorf("kernel BTF: %w", err)
+	}
+	if !fi.IsDir() {
+		return path, nil
+	}
+	var uts unix.Utsname
+	if err := unix.Uname(&uts); err != nil {
+		return "", fmt.Errorf("uname: %w", err)
+	}
+	release := unix.ByteSliceToString(uts.Release[:])
+	file := filepath.Join(path, release+".btf")
+	if _, err := os.Stat(file); err != nil {
+		return "", fmt.Errorf("kernel BTF: no %s.btf in %s for this kernel: %w", release, path, err)
+	}
+	return file, nil
 }
 
 // Info describes the attached programs.

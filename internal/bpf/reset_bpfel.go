@@ -39,8 +39,10 @@ const (
 	resetMapResets                    = "resets"
 	resetProgHandleReceiveReset       = "handle_receive_reset"
 	resetProgHandleReceiveResetFentry = "handle_receive_reset_fentry"
+	resetProgHandleReceiveResetRaw    = "handle_receive_reset_raw"
 	resetProgHandleSendReset          = "handle_send_reset"
 	resetProgHandleSendResetFentry    = "handle_send_reset_fentry"
+	resetProgHandleSendResetRaw       = "handle_send_reset_raw"
 	resetVarUnusedResetDirection      = "unused_reset_direction"
 )
 
@@ -88,8 +90,10 @@ type resetSpecs struct {
 type resetProgramSpecs struct {
 	HandleReceiveReset       *ebpf.ProgramSpec `ebpf:"handle_receive_reset"`
 	HandleReceiveResetFentry *ebpf.ProgramSpec `ebpf:"handle_receive_reset_fentry"`
+	HandleReceiveResetRaw    *ebpf.ProgramSpec `ebpf:"handle_receive_reset_raw"`
 	HandleSendReset          *ebpf.ProgramSpec `ebpf:"handle_send_reset"`
 	HandleSendResetFentry    *ebpf.ProgramSpec `ebpf:"handle_send_reset_fentry"`
+	HandleSendResetRaw       *ebpf.ProgramSpec `ebpf:"handle_send_reset_raw"`
 }
 
 // resetMapSpecs contains maps before they are loaded into the kernel.
@@ -148,16 +152,20 @@ type resetVariables struct {
 type resetPrograms struct {
 	HandleReceiveReset       *ebpf.Program `ebpf:"handle_receive_reset"`
 	HandleReceiveResetFentry *ebpf.Program `ebpf:"handle_receive_reset_fentry"`
+	HandleReceiveResetRaw    *ebpf.Program `ebpf:"handle_receive_reset_raw"`
 	HandleSendReset          *ebpf.Program `ebpf:"handle_send_reset"`
 	HandleSendResetFentry    *ebpf.Program `ebpf:"handle_send_reset_fentry"`
+	HandleSendResetRaw       *ebpf.Program `ebpf:"handle_send_reset_raw"`
 }
 
 func (p *resetPrograms) Close() error {
 	return _ResetClose(
 		p.HandleReceiveReset,
 		p.HandleReceiveResetFentry,
+		p.HandleReceiveResetRaw,
 		p.HandleSendReset,
 		p.HandleSendResetFentry,
+		p.HandleSendResetRaw,
 	)
 }
 

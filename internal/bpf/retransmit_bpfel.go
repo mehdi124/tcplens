@@ -32,6 +32,7 @@ const (
 	retransmitMapRetransmits             = "retransmits"
 	retransmitProgHandleRetransmit       = "handle_retransmit"
 	retransmitProgHandleRetransmitFentry = "handle_retransmit_fentry"
+	retransmitProgHandleRetransmitRaw    = "handle_retransmit_raw"
 )
 
 // loadRetransmit returns the embedded CollectionSpec for retransmit.
@@ -78,6 +79,7 @@ type retransmitSpecs struct {
 type retransmitProgramSpecs struct {
 	HandleRetransmit       *ebpf.ProgramSpec `ebpf:"handle_retransmit"`
 	HandleRetransmitFentry *ebpf.ProgramSpec `ebpf:"handle_retransmit_fentry"`
+	HandleRetransmitRaw    *ebpf.ProgramSpec `ebpf:"handle_retransmit_raw"`
 }
 
 // retransmitMapSpecs contains maps before they are loaded into the kernel.
@@ -134,12 +136,14 @@ type retransmitVariables struct {
 type retransmitPrograms struct {
 	HandleRetransmit       *ebpf.Program `ebpf:"handle_retransmit"`
 	HandleRetransmitFentry *ebpf.Program `ebpf:"handle_retransmit_fentry"`
+	HandleRetransmitRaw    *ebpf.Program `ebpf:"handle_retransmit_raw"`
 }
 
 func (p *retransmitPrograms) Close() error {
 	return _RetransmitClose(
 		p.HandleRetransmit,
 		p.HandleRetransmitFentry,
+		p.HandleRetransmitRaw,
 	)
 }
 

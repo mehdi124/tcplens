@@ -17,9 +17,14 @@ type Options struct {
 	MaxFlows uint32
 	// RTTSampleRate samples one received segment in RTTSampleRate for RTT. 0 disables RTT.
 	RTTSampleRate uint32
-	// AttachMode chooses the hook type: AttachAuto (default) tries tp_btf and falls back to
-	// fentry, AttachTPBTF and AttachFentry use only that type.
+	// AttachMode chooses the hook type: AttachAuto (default) tries tp_btf, then fentry, then
+	// raw_tp; AttachTPBTF, AttachFentry and AttachRawTP use only that type.
 	AttachMode AttachMode
+	// KernelBTF is a BTF file describing the running kernel, or a directory holding
+	// <kernel release>.btf files, for kernels built without CONFIG_DEBUG_INFO_BTF (from
+	// BTFHub, for example). Empty uses the kernel's own BTF. With a BTF file only raw_tp hooks
+	// can be used: tp_btf and fentry need BTF built into the kernel.
+	KernelBTF string
 }
 
 // AttachMode selects which kind of kernel hook programs attach to.
@@ -30,6 +35,7 @@ const (
 	AttachAuto   AttachMode = "auto"
 	AttachTPBTF  AttachMode = "tp_btf"
 	AttachFentry AttachMode = "fentry"
+	AttachRawTP  AttachMode = "raw_tp"
 )
 
 // ParseAttachMode validates an attach mode name. The empty string means AttachAuto.
@@ -37,10 +43,10 @@ func ParseAttachMode(s string) (AttachMode, error) {
 	switch m := AttachMode(s); m {
 	case "", AttachAuto:
 		return AttachAuto, nil
-	case AttachTPBTF, AttachFentry:
+	case AttachTPBTF, AttachFentry, AttachRawTP:
 		return m, nil
 	default:
-		return "", fmt.Errorf("unknown attach mode %q: want auto, tp_btf or fentry", s)
+		return "", fmt.Errorf("unknown attach mode %q: want auto, tp_btf, fentry or raw_tp", s)
 	}
 }
 
@@ -79,12 +85,13 @@ var (
 	ErrUnsupportedOS = errors.New("tcplens-agent requires Linux with eBPF support")
 
 	// ErrNoBTF is returned when the kernel does not expose BTF type information.
-	ErrNoBTF = errors.New("kernel BTF not found at /sys/kernel/btf/vmlinux: tcplens needs a kernel built " +
-		"with CONFIG_DEBUG_INFO_BTF=y (see docs/getting-started.md#troubleshooting)")
+	ErrNoBTF = errors.New("kernel BTF not found at /sys/kernel/btf/vmlinux: the kernel was built " +
+		"without CONFIG_DEBUG_INFO_BTF=y; pass a BTF file for it with --kernel-btf " +
+		"(see docs/features/btfhub.md)")
 
 	// ErrNoTracing is returned when the kernel cannot run BPF tracing programs.
-	ErrNoTracing = errors.New("kernel does not support BPF tracing programs (tp_btf/fentry): " +
-		"tcplens needs Linux 5.8 or newer")
+	ErrNoTracing = errors.New("kernel does not support BPF tracing programs (tp_btf/fentry/raw_tp): " +
+		"tcplens needs Linux 5.4 or newer (see docs/compatibility.md)")
 
 	// ErrNoFeatures is returned when not a single feature could be loaded.
 	ErrNoFeatures = errors.New("no eBPF feature could be loaded")

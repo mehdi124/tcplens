@@ -49,7 +49,8 @@ func TestParseFlagsAndEnv(t *testing.T) {
 			"TCPLENS_MAX_FLOWS":        " 4096 ",
 			"TCPLENS_ENABLE_PPROF":     "true",
 			"TCPLENS_METRICS_PATH":     "/m",
-			"TCPLENS_ATTACH_MODE":      "fentry",
+			"TCPLENS_ATTACH_MODE":      "raw_tp",
+			"TCPLENS_KERNEL_BTF":       "/var/lib/tcplens/btf",
 			"TCPLENS_VERSION":          "true", // ignored
 		}),
 		io.Discard,
@@ -59,7 +60,7 @@ func TestParseFlagsAndEnv(t *testing.T) {
 	}
 	if cfg.ListenAddress != "127.0.0.1:9000" || cfg.LogLevel != slog.LevelDebug ||
 		cfg.CollectInterval != 2*time.Second || cfg.MaxFlows != 4096 || !cfg.EnablePprof ||
-		cfg.MetricsPath != "/m" || cfg.AttachMode != "fentry" || cfg.ShowVersion {
+		cfg.MetricsPath != "/m" || cfg.AttachMode != "raw_tp" || cfg.KernelBTF != "/var/lib/tcplens/btf" || cfg.ShowVersion {
 		t.Errorf("unexpected config: %+v", cfg)
 	}
 }

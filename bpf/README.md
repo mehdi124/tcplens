@@ -34,7 +34,9 @@ make docker-generate     # anywhere with Docker (uses hack/builder)
 
 ## Rules
 
-- Prefer stable tracepoints (attached as `tp_btf`) over kprobes.
+- Prefer stable tracepoints (attached as `tp_btf`) over kprobes. Every tracepoint program has
+  a `raw_tp` twin for kernels without built-in BTF; keep the shared logic in helpers that read
+  through CO-RE only, since `raw_tp` arguments cannot be dereferenced directly.
 - No unbounded loops, keep the stack small, read kernel memory through CO-RE helpers.
 - Never read packet payloads.
 

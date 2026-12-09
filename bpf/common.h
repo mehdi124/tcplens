@@ -78,6 +78,11 @@ static __always_inline __u64 sock_cgroup_id(struct sock *sk)
 	}
 	if (!cgrp)
 		return 0;
+	if (bpf_core_type_exists(union kernfs_node_id)) {
+		struct kernfs_node___old *kn = (void *)BPF_CORE_READ(cgrp, kn);
+
+		return BPF_CORE_READ(kn, id.ino); /* before Linux 5.5 */
+	}
 	return BPF_CORE_READ(cgrp, kn, id);
 }
 

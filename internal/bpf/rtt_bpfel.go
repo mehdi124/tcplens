@@ -38,6 +38,7 @@ const (
 	rttMapRtt                         = "rtt"
 	rttProgHandleRcvEstablishedFentry = "handle_rcv_established_fentry"
 	rttProgHandleTcpProbe             = "handle_tcp_probe"
+	rttProgHandleTcpProbeRaw          = "handle_tcp_probe_raw"
 	rttVarRttSampleRate               = "rtt_sample_rate"
 )
 
@@ -85,6 +86,7 @@ type rttSpecs struct {
 type rttProgramSpecs struct {
 	HandleRcvEstablishedFentry *ebpf.ProgramSpec `ebpf:"handle_rcv_established_fentry"`
 	HandleTcpProbe             *ebpf.ProgramSpec `ebpf:"handle_tcp_probe"`
+	HandleTcpProbeRaw          *ebpf.ProgramSpec `ebpf:"handle_tcp_probe_raw"`
 }
 
 // rttMapSpecs contains maps before they are loaded into the kernel.
@@ -143,12 +145,14 @@ type rttVariables struct {
 type rttPrograms struct {
 	HandleRcvEstablishedFentry *ebpf.Program `ebpf:"handle_rcv_established_fentry"`
 	HandleTcpProbe             *ebpf.Program `ebpf:"handle_tcp_probe"`
+	HandleTcpProbeRaw          *ebpf.Program `ebpf:"handle_tcp_probe_raw"`
 }
 
 func (p *rttPrograms) Close() error {
 	return _RttClose(
 		p.HandleRcvEstablishedFentry,
 		p.HandleTcpProbe,
+		p.HandleTcpProbeRaw,
 	)
 }
 

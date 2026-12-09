@@ -73,7 +73,23 @@ struct sock_common {
 };
 
 struct kernfs_node {
-	__u64 id; /* the cgroup id for cgroup directories; a union before Linux 5.5 */
+	__u64 id; /* the cgroup id for cgroup directories, also its inode number */
+};
+
+/*
+ * Before Linux 5.5 the id is a union. The inode number of a cgroup directory, which user space
+ * matches against, is ino there.
+ */
+union kernfs_node_id {
+	struct {
+		__u32 ino;
+		__u32 generation;
+	};
+	__u64 id;
+};
+
+struct kernfs_node___old {
+	union kernfs_node_id id;
 };
 
 struct cgroup {
@@ -93,7 +109,7 @@ struct sock_cgroup_data___old {
 struct sock {
 	struct sock_common __sk_common;
 	int sk_err;
-	__u16 sk_protocol; /* a bitfield before Linux 5.6; tcplens needs 5.8+ */
+	__u16 sk_protocol; /* a bitfield before Linux 5.6: read with BPF_CORE_READ_BITFIELD_PROBED */
 	__u32 sk_max_ack_backlog; /* __u16 before Linux 5.6: read with BPF_CORE_READ_BITFIELD_PROBED */
 	struct sock_cgroup_data sk_cgrp_data;
 };

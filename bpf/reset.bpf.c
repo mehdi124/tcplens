@@ -74,4 +74,19 @@ int BPF_PROG(handle_receive_reset_fentry, struct sock *sk)
 	return 0;
 }
 
+/* For kernels without built-in BTF: the tracepoints as raw tracepoints (see connect.bpf.c). */
+SEC("raw_tp/tcp_send_reset")
+int BPF_PROG(handle_send_reset_raw, struct sock *sk)
+{
+	count_reset(sk, RESET_SENT);
+	return 0;
+}
+
+SEC("raw_tp/tcp_receive_reset")
+int BPF_PROG(handle_receive_reset_raw, struct sock *sk)
+{
+	count_reset(sk, RESET_RECEIVED);
+	return 0;
+}
+
 char LICENSE[] SEC("license") = "Dual BSD/GPL";

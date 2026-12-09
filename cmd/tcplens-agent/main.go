@@ -88,6 +88,7 @@ func run(ctx context.Context, args []string, getenv func(string) string, stdout,
 		MaxFlows:      uint32(cfg.MaxFlows),
 		RTTSampleRate: uint32(cfg.RTTSampleRate),
 		AttachMode:    cfg.AttachMode,
+		KernelBTF:     cfg.KernelBTF,
 	})
 	if err != nil {
 		return fmt.Errorf("load eBPF programs: %w", err)
@@ -134,6 +135,9 @@ func run(ctx context.Context, args []string, getenv func(string) string, stdout,
 		logger.Info("attached eBPF program", "program", p.Program, "hook", p.Hook, "attach_type", p.AttachType)
 	}
 	m.SetPrograms(exported)
+	if cfg.KernelBTF != "" {
+		logger.Info("relocated eBPF programs against a kernel BTF file", "kernel_btf", cfg.KernelBTF)
+	}
 	for _, f := range progs.Failures() {
 		logger.Warn("eBPF feature disabled: it could not be loaded on this kernel",
 			"feature", f.Feature, "error", f.Err)

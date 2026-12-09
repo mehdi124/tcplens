@@ -58,4 +58,12 @@ int BPF_PROG(handle_rcv_established_fentry, struct sock *sk)
 	return 0;
 }
 
+/* For kernels without built-in BTF: the tracepoint as a raw tracepoint (see connect.bpf.c). */
+SEC("raw_tp/tcp_probe")
+int BPF_PROG(handle_tcp_probe_raw, struct sock *sk)
+{
+	sample_rtt(sk);
+	return 0;
+}
+
 char LICENSE[] SEC("license") = "Dual BSD/GPL";

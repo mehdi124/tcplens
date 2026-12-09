@@ -58,6 +58,7 @@ const (
 	connectMapConnections           = "connections"
 	connectProgHandleSetState       = "handle_set_state"
 	connectProgHandleSetStateFentry = "handle_set_state_fentry"
+	connectProgHandleSetStateRaw    = "handle_set_state_raw"
 	connectVarUnusedConnEvent       = "unused_conn_event"
 	connectVarUnusedConnectResult   = "unused_connect_result"
 )
@@ -106,6 +107,7 @@ type connectSpecs struct {
 type connectProgramSpecs struct {
 	HandleSetState       *ebpf.ProgramSpec `ebpf:"handle_set_state"`
 	HandleSetStateFentry *ebpf.ProgramSpec `ebpf:"handle_set_state_fentry"`
+	HandleSetStateRaw    *ebpf.ProgramSpec `ebpf:"handle_set_state_raw"`
 }
 
 // connectMapSpecs contains maps before they are loaded into the kernel.
@@ -172,12 +174,14 @@ type connectVariables struct {
 type connectPrograms struct {
 	HandleSetState       *ebpf.Program `ebpf:"handle_set_state"`
 	HandleSetStateFentry *ebpf.Program `ebpf:"handle_set_state_fentry"`
+	HandleSetStateRaw    *ebpf.Program `ebpf:"handle_set_state_raw"`
 }
 
 func (p *connectPrograms) Close() error {
 	return _ConnectClose(
 		p.HandleSetState,
 		p.HandleSetStateFentry,
+		p.HandleSetStateRaw,
 	)
 }
 

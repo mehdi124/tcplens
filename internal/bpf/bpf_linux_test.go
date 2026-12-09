@@ -10,12 +10,16 @@ import (
 	"net/netip"
 	"os"
 	"os/exec"
+	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/cilium/ebpf"
 	"github.com/cilium/ebpf/btf"
+	"github.com/cilium/ebpf/features"
+	"golang.org/x/sys/unix"
 
 	"github.com/mehdi124/tcplens/internal/flow"
 	"github.com/mehdi124/tcplens/internal/hist"
@@ -71,13 +75,46 @@ func requireFamily(t *testing.T, fam family) {
 	_ = ln.Close()
 }
 
+// attachRawTPWithBTFFile is a test-only mode: raw_tp hooks relocated against a BTF file and
+// using bpf_probe_read, as on a kernel without built-in BTF before Linux 5.5.
+const attachRawTPWithBTFFile AttachMode = "raw_tp+btf_file"
+
 // attachModes are the hook types every functional test runs with.
-var attachModes = []AttachMode{AttachTPBTF, AttachFentry}
+var attachModes = []AttachMode{AttachTPBTF, AttachFentry, AttachRawTP, attachRawTPWithBTFFile}
+
+// btfDir copies the kernel's own BTF into a directory as <release>.btf, as BTFHub would
+// provide it.
+func btfDir(t *testing.T) string {
+	t.Helper()
+	data, err := os.ReadFile(builtinBTFPath)
+	if err != nil {
+		t.Skipf("no kernel BTF to copy: %v", err)
+	}
+	var uts unix.Utsname
+	if err := unix.Uname(&uts); err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, unix.ByteSliceToString(uts.Release[:])+".btf"), data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return dir
+}
 
 // load loads every feature with the given hook type and fails the test on any feature error.
 func load(t *testing.T, mode AttachMode) *Programs {
 	t.Helper()
-	p, err := Load(Options{MaxFlows: 1024, RTTSampleRate: 1, AttachMode: mode})
+	if (mode == AttachTPBTF || mode == AttachFentry) && !kernelHasTracing() {
+		t.Skipf("%s needs Linux 5.5", mode)
+	}
+	opts := Options{MaxFlows: 1024, RTTSampleRate: 1, AttachMode: mode}
+	if mode == attachRawTPWithBTFFile {
+		opts.AttachMode, opts.KernelBTF = AttachRawTP, btfDir(t)
+		forceLegacyProbeRead = true
+	}
+	p, err := Load(opts)
+	forceLegacyProbeRead = false
+	mode = opts.AttachMode
 	if mode == AttachFentry && errors.Is(err, ebpf.ErrNotSupported) {
 		// Some kernels (for example arm64 before 6.0, or builds without ftrace direct calls)
 		// have no BPF trampolines. Load reports it; the fallback cannot be exercised here.
@@ -102,6 +139,12 @@ func load(t *testing.T, mode AttachMode) *Programs {
 	return p
 }
 
+// kernelHasTracing reports whether the kernel runs tp_btf and fentry programs (Linux 5.5+).
+// Older kernels attach raw_tp programs.
+var kernelHasTracing = sync.OnceValue(func() bool {
+	return features.HaveProgramType(ebpf.Tracing) == nil
+})
+
 // kernelHasDropReasons reports whether the kernel passes a drop reason to skb:kfree_skb
 // (Linux 5.17+), which the drops feature needs.
 var kernelHasDropReasons = sync.OnceValue(func() bool {
@@ -114,11 +157,11 @@ var kernelHasDropReasons = sync.OnceValue(func() bool {
 })
 
 // unexpectedFailures returns the load failures a kernel and attach mode should not have. The
-// drops feature has no fentry hook and needs Linux 5.17.
+// drops feature has only a tp_btf hook and needs Linux 5.17.
 func unexpectedFailures(p *Programs, mode AttachMode) []FeatureError {
 	var out []FeatureError
 	for _, f := range p.Failures() {
-		if f.Feature == FeatureDrops && (mode == AttachFentry || !kernelHasDropReasons()) {
+		if f.Feature == FeatureDrops && (mode == AttachFentry || mode == AttachRawTP || !kernelHasDropReasons()) {
 			continue
 		}
 		out = append(out, f)
@@ -131,6 +174,28 @@ func TestBPFFentryFallbackAttachesEveryFeature(t *testing.T) {
 	p := load(t, AttachFentry)
 	if len(p.Info()) != 5 {
 		t.Errorf("Info() = %+v, want 5 fentry programs", p.Info())
+	}
+}
+
+func TestBPFRawTPWithBTFFileAttachesEveryFeature(t *testing.T) {
+	requireBPF(t)
+	p := load(t, attachRawTPWithBTFFile)
+	if len(p.Info()) != 5 {
+		t.Errorf("Info() = %+v, want 5 raw_tp programs", p.Info())
+	}
+}
+
+func TestBPFKernelBTFErrors(t *testing.T) {
+	requireBPF(t)
+	if _, err := Load(Options{KernelBTF: t.TempDir()}); err == nil || !strings.Contains(err.Error(), ".btf in") {
+		t.Errorf("empty BTF directory: %v", err)
+	}
+	bad := filepath.Join(t.TempDir(), "bad.btf")
+	if err := os.WriteFile(bad, []byte("not btf"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Load(Options{KernelBTF: bad}); err == nil || !strings.Contains(err.Error(), "load kernel BTF") {
+		t.Errorf("invalid BTF file: %v", err)
 	}
 }
 
@@ -163,9 +228,13 @@ func TestBPFLoadAndAttach(t *testing.T) {
 	} else if _, ok := hooks["skb:kfree_skb"]; ok {
 		t.Error("drops attached on a kernel without drop reasons")
 	}
+	wantType := "tp_btf"
+	if !kernelHasTracing() {
+		wantType = "raw_tp"
+	}
 	for _, want := range want {
-		if hooks[want] != "tp_btf" {
-			t.Errorf("hook %s not attached as tp_btf: %v", want, hooks)
+		if hooks[want] != wantType {
+			t.Errorf("hook %s not attached as %s: %v", want, wantType, hooks)
 		}
 	}
 	if _, err := p.Retransmits(); err != nil {

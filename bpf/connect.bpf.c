@@ -112,7 +112,7 @@ static __always_inline void handle_state_change(struct sock *sk, int oldstate, i
 {
 	__u64 skaddr = (__u64)sk;
 
-	if (!sk || BPF_CORE_READ(sk, sk_protocol) != IPPROTO_TCP)
+	if (!sk || BPF_CORE_READ_BITFIELD_PROBED(sk, sk_protocol) != IPPROTO_TCP)
 		return;
 
 	if (newstate == TCP_SYN_SENT) {
@@ -167,6 +167,17 @@ int BPF_PROG(handle_set_state_fentry, struct sock *sk, int newstate)
 
 	if (oldstate != newstate)
 		handle_state_change(sk, oldstate, newstate);
+	return 0;
+}
+
+/*
+ * For kernels without built-in BTF (no tp_btf or fentry), with type information from a BTF
+ * file: the same tracepoint as a raw tracepoint, which passes the arguments untyped.
+ */
+SEC("raw_tp/inet_sock_set_state")
+int BPF_PROG(handle_set_state_raw, struct sock *sk, int oldstate, int newstate)
+{
+	handle_state_change(sk, oldstate, newstate);
 	return 0;
 }
 
