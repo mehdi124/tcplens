@@ -34,5 +34,11 @@ func (*Programs) RTT() ([]flow.HistCount, error) { return nil, ErrUnsupportedOS 
 // ConnectLatency returns ErrUnsupportedOS.
 func (*Programs) ConnectLatency() ([]flow.HistCount, error) { return nil, ErrUnsupportedOS }
 
+// DNS returns ErrUnsupportedOS.
+func (*Programs) DNS() ([]flow.HistCount, error) { return nil, ErrUnsupportedOS }
+
+// DNSTimeouts returns ErrUnsupportedOS.
+func (*Programs) DNSTimeouts() ([]flow.Count, error) { return nil, ErrUnsupportedOS }
+
 // Close does nothing.
 func (*Programs) Close() error { return nil }

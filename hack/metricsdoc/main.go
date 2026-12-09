@@ -59,6 +59,8 @@ func gather(schema metrics.Schema) ([]family, error) {
 	m.AddDrops(l, 1)
 	m.ObserveConnectLatency(l, hist.Hist{})
 	m.ObserveRTT(l, hist.Hist{})
+	m.ObserveDNS(l, hist.Hist{})
+	m.AddDNSTimeouts(l, 1)
 	m.ObserveCollect(time.Millisecond, nil)
 
 	mfs, err := m.Registry().Gather()
@@ -108,7 +110,7 @@ func Render() ([]byte, error) {
 	p("change and is called out in the release notes.\n\n")
 
 	p("## Flow metrics\n\n")
-	p("Flow metrics describe TCP traffic between a local socket and a peer. Each series carries\n")
+	p("Flow metrics describe TCP traffic, or DNS requests, between a local socket and a peer. Each series carries\n")
 	p("the [flow labels](#flow-labels) of both ends plus the labels listed here.\n\n")
 	p("| Metric | Type | Labels | Description |\n| --- | --- | --- | --- |\n")
 	for _, f := range fams {
@@ -139,6 +141,9 @@ func Render() ([]byte, error) {
 	p("| `direction` | %s | Whether the local socket sent or received the reset |\n",
 		values(flow.ResetSent, flow.ResetReceived))
 	p("| `reason` | the kernel's `enum skb_drop_reason` names, lowercased without the `SKB_DROP_REASON_` prefix (`no_socket`, `tcp_csum`, `netfilter_drop`, ...); `other` above 254 | Why the kernel dropped the packet, see [drops](./features/drops.md) |\n")
+	p("| `rcode` | %s, or `rcode_<n>` | DNS response code, see [DNS latency](./features/dns.md) |\n",
+		values(collector.DNSResponseCode(0), collector.DNSResponseCode(1), collector.DNSResponseCode(2),
+			collector.DNSResponseCode(3), collector.DNSResponseCode(4), collector.DNSResponseCode(5)))
 	p("| `remote_kind` | %s, or a custom controller kind, lowercased | What the peer is, see [Kubernetes labels](./features/kubernetes-labels.md#remote_kind) |\n",
 		values(kube.KindDeployment, kube.KindStatefulSet, kube.KindDaemonSet, kube.KindReplicaSet,
 			kube.KindJob, kube.KindCronJob, kube.KindStaticPod, kube.KindPod, kube.KindService,

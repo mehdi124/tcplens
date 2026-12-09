@@ -126,6 +126,7 @@ struct tcp_sock {
 struct sk_buff {
 	struct sock *sk;
 	unsigned char *head;
+	unsigned char *data;  /* the network header on the receive path before it is set */
 	__u16 network_header; /* offset from head; ~0 when not set */
 	__be16 protocol;      /* ETH_P_* in network byte order */
 };

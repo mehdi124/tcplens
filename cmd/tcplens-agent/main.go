@@ -89,6 +89,7 @@ func run(ctx context.Context, args []string, getenv func(string) string, stdout,
 		RTTSampleRate: uint32(cfg.RTTSampleRate),
 		AttachMode:    cfg.AttachMode,
 		KernelBTF:     cfg.KernelBTF,
+		DNS:           cfg.DNS,
 	})
 	if err != nil {
 		return fmt.Errorf("load eBPF programs: %w", err)

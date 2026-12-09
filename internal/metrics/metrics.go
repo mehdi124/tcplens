@@ -34,6 +34,8 @@ type Metrics struct {
 	rtt             *flowVec[hist.Hist]
 	resets          *flowVec[uint64]
 	drops           *flowVec[uint64]
+	dnsDuration     *flowVec[hist.Hist]
+	dnsTimeouts     *flowVec[uint64]
 	collectErrors   prometheus.Counter
 	collectDuration prometheus.Histogram
 	programInfo     *prometheus.GaugeVec
@@ -66,6 +68,12 @@ func New(info version.Info, kernel string, schema Schema) *Metrics {
 		drops: newCounterVec(name("drops_total"),
 			"TCP packets the kernel dropped, by "+side+" and drop reason.",
 			flowLabels{schema: schema, noPort: true, detail: "reason"}),
+		dnsDuration: newHistVec(prometheus.BuildFQName(prefix, "dns", "request_duration_seconds"),
+			"Time from a DNS query over UDP to its response, by "+side+" (the DNS server) and response code.",
+			flowLabels{schema: schema, noPort: true, detail: "rcode"}),
+		dnsTimeouts: newCounterVec(prometheus.BuildFQName(prefix, "dns", "timeouts_total"),
+			"DNS queries over UDP without a response within 5 seconds, by "+side+" (the DNS server).",
+			flowLabels{schema: schema, noPort: true}),
 		rtt: newHistVec(name("rtt_seconds"),
 			"Smoothed round-trip time of established TCP connections, sampled on received segments, "+
 				"by "+side+", service port and local role.", flow),
@@ -99,7 +107,7 @@ func New(info version.Info, kernel string, schema Schema) *Metrics {
 	buildInfo.WithLabelValues(info.Version, info.Commit, info.GoVersion, info.Platform, kernel).Set(1)
 
 	m.registry.MustRegister(
-		m.retransmits, m.opened, m.closed, m.connectDuration, m.rtt, m.resets, m.drops, m.collectErrors, m.collectDuration, m.programInfo, buildInfo,
+		m.retransmits, m.opened, m.closed, m.connectDuration, m.rtt, m.resets, m.drops, m.dnsDuration, m.dnsTimeouts, m.collectErrors, m.collectDuration, m.programInfo, buildInfo,
 		collectors.NewGoCollector(),
 		collectors.NewProcessCollector(collectors.ProcessCollectorOpts{}),
 	)
@@ -142,6 +150,12 @@ func (m *Metrics) AddResets(l collector.Labels, delta uint64) { m.resets.add(l, 
 // AddDrops implements collector.Sink.
 func (m *Metrics) AddDrops(l collector.Labels, delta uint64) { m.drops.add(l, delta) }
 
+// ObserveDNS implements collector.Sink.
+func (m *Metrics) ObserveDNS(l collector.Labels, delta hist.Hist) { m.dnsDuration.add(l, delta) }
+
+// AddDNSTimeouts implements collector.Sink.
+func (m *Metrics) AddDNSTimeouts(l collector.Labels, delta uint64) { m.dnsTimeouts.add(l, delta) }
+
 // ObserveRTT implements collector.Sink.
 func (m *Metrics) ObserveRTT(l collector.Labels, delta hist.Hist) { m.rtt.add(l, delta) }
 
@@ -149,6 +163,7 @@ func (m *Metrics) ObserveRTT(l collector.Labels, delta hist.Hist) { m.rtt.add(l,
 func (m *Metrics) Expire(before time.Time) {
 	for _, v := range []interface{ expire(time.Time) }{
 		m.retransmits, m.opened, m.closed, m.connectDuration, m.rtt, m.resets, m.drops,
+		m.dnsDuration, m.dnsTimeouts,
 	} {
 		v.expire(before)
 	}

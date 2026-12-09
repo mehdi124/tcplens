@@ -107,7 +107,7 @@ func load(t *testing.T, mode AttachMode) *Programs {
 	if (mode == AttachTPBTF || mode == AttachFentry) && !kernelHasTracing() {
 		t.Skipf("%s needs Linux 5.5", mode)
 	}
-	opts := Options{MaxFlows: 1024, RTTSampleRate: 1, AttachMode: mode}
+	opts := Options{MaxFlows: 1024, RTTSampleRate: 1, AttachMode: mode, DNS: true}
 	if mode == attachRawTPWithBTFFile {
 		opts.AttachMode, opts.KernelBTF = AttachRawTP, btfDir(t)
 		forceLegacyProbeRead = true
@@ -157,11 +157,14 @@ var kernelHasDropReasons = sync.OnceValue(func() bool {
 })
 
 // unexpectedFailures returns the load failures a kernel and attach mode should not have. The
-// drops feature has only a tp_btf hook and needs Linux 5.17.
+// drops feature has only a tp_btf hook and needs Linux 5.17; DNS has no fentry hook.
 func unexpectedFailures(p *Programs, mode AttachMode) []FeatureError {
 	var out []FeatureError
 	for _, f := range p.Failures() {
 		if f.Feature == FeatureDrops && (mode == AttachFentry || mode == AttachRawTP || !kernelHasDropReasons()) {
+			continue
+		}
+		if f.Feature == FeatureDNS && mode == AttachFentry {
 			continue
 		}
 		out = append(out, f)
@@ -180,8 +183,8 @@ func TestBPFFentryFallbackAttachesEveryFeature(t *testing.T) {
 func TestBPFRawTPWithBTFFileAttachesEveryFeature(t *testing.T) {
 	requireBPF(t)
 	p := load(t, attachRawTPWithBTFFile)
-	if len(p.Info()) != 5 {
-		t.Errorf("Info() = %+v, want 5 raw_tp programs", p.Info())
+	if len(p.Info()) != 7 {
+		t.Errorf("Info() = %+v, want 7 raw_tp programs", p.Info())
 	}
 }
 

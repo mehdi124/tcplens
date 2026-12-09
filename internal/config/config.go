@@ -52,6 +52,7 @@ type Config struct {
 	IdleTimeout        time.Duration
 	AttachMode         bpf.AttachMode
 	KernelBTF          string
+	DNS                bool
 	LogLevel           slog.Level
 	EnablePprof        bool
 	EphemeralRangePath string
@@ -91,6 +92,8 @@ func Parse(args []string, getenv func(string) string, output io.Writer) (Config,
 		"drop series and release peer slots after this long without traffic")
 	fs.StringVar(&attachMode, "attach-mode", string(bpf.AttachAuto),
 		"kernel hook type: auto (tp_btf, falling back to fentry, then raw_tp), tp_btf, fentry or raw_tp")
+	fs.BoolVar(&cfg.DNS, "dns", false,
+		"measure DNS request latency over UDP; reads the IP and UDP headers of every packet and the first 4 bytes of DNS messages")
 	fs.StringVar(&cfg.KernelBTF, "kernel-btf", "",
 		"BTF file of the running kernel, or a directory of <kernel release>.btf files, for kernels built without BTF (BTFHub)")
 	fs.StringVar(&logLevel, "log-level", "info", "log level: debug, info, warn or error")

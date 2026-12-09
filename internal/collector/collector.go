@@ -47,6 +47,10 @@ type Source interface {
 	// Drops returns counters of dropped packets whose Key.Tag is a kernel drop reason. Both
 	// ports are 0.
 	Drops() ([]flow.Count, error)
+	// DNS returns DNS request latency histograms whose Key.Tag is the response code.
+	DNS() ([]flow.HistCount, error)
+	// DNSTimeouts returns counters of DNS requests that got no response.
+	DNSTimeouts() ([]flow.Count, error)
 }
 
 // Side is one end of a flow as label values. Standalone mode only uses Addr; Kubernetes mode
@@ -103,6 +107,10 @@ type Sink interface {
 	AddResets(labels Labels, delta uint64)
 	// AddDrops receives labels without Port and Role.
 	AddDrops(labels Labels, delta uint64)
+	// ObserveDNS and AddDNSTimeouts receive labels without Port and Role; Detail of
+	// ObserveDNS is the response code.
+	ObserveDNS(labels Labels, delta hist.Hist)
+	AddDNSTimeouts(labels Labels, delta uint64)
 	ObserveCollect(duration time.Duration, err error)
 	// Expire drops series not updated since before.
 	Expire(before time.Time)
@@ -144,6 +152,8 @@ type Collector struct {
 	rtt            histDeltas
 	resets         counterDeltas
 	drops          counterDeltas
+	dns            histDeltas
+	dnsTimeouts    counterDeltas
 	ready          atomic.Bool
 }
 
@@ -258,6 +268,24 @@ func (c *Collector) Collect() error {
 		}, c.sink.AddDrops)
 	}
 
+	if hists, err := c.src.DNS(); err != nil {
+		errs = append(errs, fmt.Errorf("dns: %w", err))
+	} else {
+		emitHists(c.dns.update(hists), func(k flow.Key) Labels {
+			local, remote := c.sides(k)
+			return Labels{Local: local, Remote: remote, Detail: DNSResponseCode(k.Tag)}
+		}, c.sink.ObserveDNS)
+	}
+
+	if counts, err := c.src.DNSTimeouts(); err != nil {
+		errs = append(errs, fmt.Errorf("dns timeouts: %w", err))
+	} else {
+		emitCounts(c.dnsTimeouts.update(counts), func(k flow.Key) (Labels, bool) {
+			local, remote := c.sides(k)
+			return Labels{Local: local, Remote: remote}, true
+		}, c.sink.AddDNSTimeouts)
+	}
+
 	idleSince := start.Add(-c.cfg.IdleTimeout)
 	c.peers.Expire(idleSince)
 	c.sink.Expire(idleSince)
@@ -268,6 +296,21 @@ func (c *Collector) Collect() error {
 		c.ready.Store(true)
 	}
 	return err
+}
+
+// dnsResponseCodes names the DNS response codes (RFC 1035, RFC 2136) a resolver commonly
+// returns.
+var dnsResponseCodes = map[uint8]string{
+	0: "noerror", 1: "formerr", 2: "servfail", 3: "nxdomain", 4: "notimp", 5: "refused",
+	6: "yxdomain", 7: "yxrrset", 8: "nxrrset", 9: "notauth", 10: "notzone",
+}
+
+// DNSResponseCode names a DNS response code: noerror, nxdomain, servfail, ... or rcode_<n>.
+func DNSResponseCode(rcode uint8) string {
+	if name, ok := dnsResponseCodes[rcode]; ok {
+		return name
+	}
+	return "rcode_" + strconv.Itoa(int(rcode))
 }
 
 // labels names a flow with its service port and role.

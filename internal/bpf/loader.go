@@ -3,6 +3,7 @@ package bpf
 import (
 	"errors"
 	"fmt"
+	"time"
 )
 
 // Defaults for Options.
@@ -25,6 +26,9 @@ type Options struct {
 	// BTFHub, for example). Empty uses the kernel's own BTF. With a BTF file only raw_tp hooks
 	// can be used: tp_btf and fentry need BTF built into the kernel.
 	KernelBTF string
+	// DNS enables DNS request latency, which reads the headers of every packet the host sends
+	// and receives. Off by default.
+	DNS bool
 }
 
 // AttachMode selects which kind of kernel hook programs attach to.
@@ -78,7 +82,12 @@ const (
 	FeatureRTT         = "rtt"
 	FeatureResets      = "resets"
 	FeatureDrops       = "drops"
+	FeatureDNS         = "dns"
 )
+
+// DNSTimeout is how long a DNS request waits for its response before it counts as timed out.
+// It matches the default timeout of glibc's resolver.
+const DNSTimeout = 5 * time.Second
 
 var (
 	// ErrUnsupportedOS is returned when the agent runs on an operating system without eBPF.

@@ -26,7 +26,27 @@ type fakeSource struct {
 	rtt     [][]flow.HistCount
 	resets  [][]flow.Count
 	drops   [][]flow.Count
+	dns     [][]flow.HistCount
+	dnsTO   [][]flow.Count
 	connErr error
+}
+
+func (f *fakeSource) DNS() ([]flow.HistCount, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if len(f.dns) == 0 {
+		return nil, nil
+	}
+	return f.dns[f.current(len(f.dns))], nil
+}
+
+func (f *fakeSource) DNSTimeouts() ([]flow.Count, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if len(f.dnsTO) == 0 {
+		return nil, nil
+	}
+	return f.dnsTO[f.current(len(f.dnsTO))], nil
 }
 
 // current returns the index of the collection in progress for a list of n results.
@@ -109,6 +129,22 @@ type fakeSink struct {
 	rtt      map[Labels]hist.Hist
 	resets   map[Labels]uint64
 	drops    map[Labels]uint64
+	dns      map[Labels]hist.Hist
+	dnsTO    map[Labels]uint64
+}
+
+func (s *fakeSink) ObserveDNS(l Labels, d hist.Hist) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	h := s.dns[l]
+	h.Add(d)
+	s.dns[l] = h
+}
+
+func (s *fakeSink) AddDNSTimeouts(l Labels, d uint64) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.dnsTO[l] += d
 }
 
 func newFakeSink() *fakeSink {
@@ -120,6 +156,8 @@ func newFakeSink() *fakeSink {
 		rtt:     map[Labels]hist.Hist{},
 		resets:  map[Labels]uint64{},
 		drops:   map[Labels]uint64{},
+		dns:     map[Labels]hist.Hist{},
+		dnsTO:   map[Labels]uint64{},
 	}
 }
 
@@ -467,6 +505,54 @@ func TestCollectDrops(t *testing.T) {
 	otherL := Labels{Local: side("10.0.0.1"), Remote: side("10.0.0.2"), Detail: "other"}
 	if sink.drops[noSocket] != 6 || sink.drops[otherL] != 4 || len(sink.drops) != 2 {
 		t.Errorf("drops = %v, want no_socket 6 and other 4", sink.drops)
+	}
+}
+
+func TestCollectDNS(t *testing.T) {
+	ok := flow.Key{Local: client, Remote: server, RemotePort: 53, Tag: 0}
+	okOtherPod := flow.Key{Local: client, Remote: server, RemotePort: 53, Tag: 0, Cgroup: 7}
+	nx := flow.Key{Local: client, Remote: server, RemotePort: 53, Tag: 3}
+	odd := flow.Key{Local: client, Remote: server, RemotePort: 53, Tag: 14}
+	var one, two hist.Hist
+	one.Record(800)
+	two = one
+	two.Record(1200)
+	src := &fakeSource{
+		results: [][]flow.Count{nil},
+		dns: [][]flow.HistCount{
+			{{Key: ok, Value: one}},
+			{{Key: ok, Value: two}, {Key: okOtherPod, Value: one}, {Key: nx, Value: one}, {Key: odd, Value: one}},
+		},
+		dnsTO: [][]flow.Count{{{Key: flow.Key{Local: client, Remote: server, RemotePort: 53}, Value: 1}},
+			{{Key: flow.Key{Local: client, Remote: server, RemotePort: 53}, Value: 3}}},
+	}
+	sink := newFakeSink()
+	c := New(src, sink, Config{Logger: quietLog})
+	for i := 0; i < 2; i++ {
+		if err := c.Collect(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	side := func(addr string) Side { return Side{Addr: addr} }
+	l := func(rcode string) Labels {
+		return Labels{Local: side("10.0.0.1"), Remote: side("10.0.0.2"), Detail: rcode}
+	}
+	if got := sink.dns[l("noerror")]; got.Count() != 3 || got.SumMicros != 2800 {
+		t.Errorf("noerror = %+v, want 3 values summing to 2800us", got)
+	}
+	if sink.dns[l("nxdomain")].Count() != 1 || sink.dns[l("rcode_14")].Count() != 1 || len(sink.dns) != 3 {
+		t.Errorf("dns = %v", sink.dns)
+	}
+	if got := sink.dnsTO[l("")]; got != 3 || len(sink.dnsTO) != 1 {
+		t.Errorf("timeouts = %v, want 3", sink.dnsTO)
+	}
+}
+
+func TestDNSResponseCode(t *testing.T) {
+	for rcode, want := range map[uint8]string{0: "noerror", 2: "servfail", 3: "nxdomain", 5: "refused", 15: "rcode_15"} {
+		if got := DNSResponseCode(rcode); got != want {
+			t.Errorf("DNSResponseCode(%d) = %q, want %q", rcode, got, want)
+		}
 	}
 }
 

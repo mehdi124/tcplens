@@ -30,6 +30,8 @@ var (
 	_ = rawFlowKey(rttFlowKey{})
 	_ = rawFlowKey(resetFlowKey{})
 	_ = rawFlowKey(dropFlowKey{})
+	_ = rawFlowKey(dnsFlowKey{})
+	_ = hist.Hist{Slots: dnsHist{}.Slots, SumMicros: dnsHist{}.SumUs}
 	_ = hist.Hist{Slots: connectHist{}.Slots, SumMicros: connectHist{}.SumUs}
 )
 
@@ -117,6 +119,22 @@ func allFeatures() []feature {
 			attach: [][]hook{{
 				{program: "handle_kfree_skb", target: "skb:kfree_skb", attachType: "tp_btf"},
 			}},
+		},
+		{
+			name:     FeatureDNS,
+			spec:     loadDns,
+			flowMaps: []string{"dns_latency", "dns_timeouts"},
+			attach: [][]hook{
+				{
+					{program: "handle_dns_egress", target: "net:net_dev_queue", attachType: "tp_btf"},
+					{program: "handle_dns_egress_raw", target: "net:net_dev_queue", attachType: "raw_tp"},
+				},
+				{
+					{program: "handle_dns_ingress", target: "net:netif_receive_skb", attachType: "tp_btf"},
+					{program: "handle_dns_ingress_raw", target: "net:netif_receive_skb", attachType: "raw_tp"},
+				},
+			},
+			enabled: func(o Options) bool { return o.DNS },
 		},
 	}
 }
@@ -425,6 +443,66 @@ func (p *Programs) Resets() ([]flow.Count, error) { return p.counts("resets") }
 
 // Drops returns dropped packet counters; Key.Tag is the kernel drop reason (see DropReasons).
 func (p *Programs) Drops() ([]flow.Count, error) { return p.counts("drops") }
+
+// DNS returns DNS request latency histograms; Key.Tag is the DNS response code and the
+// remote port is 53.
+func (p *Programs) DNS() ([]flow.HistCount, error) { return p.hists("dns_latency") }
+
+// DNSTimeouts moves DNS requests older than DNSTimeout from the pending map to the timeout
+// counters, then returns those counters.
+func (p *Programs) DNSTimeouts() ([]flow.Count, error) {
+	if p.maps["dns_pending"] == nil {
+		return nil, nil
+	}
+	if err := p.expireDNS(monotonicNow() - uint64(DNSTimeout)); err != nil {
+		return nil, err
+	}
+	return p.counts("dns_timeouts")
+}
+
+// expireDNS counts and removes pending DNS requests started before cutoff (CLOCK_MONOTONIC
+// nanoseconds). Only user space writes dns_timeouts, so adding to CPU 0's value is safe.
+func (p *Programs) expireDNS(cutoff uint64) error {
+	pending, timeouts := p.maps["dns_pending"], p.maps["dns_timeouts"]
+	var (
+		key     dnsDnsQuery
+		req     dnsDnsRequest
+		expired []dnsDnsQuery
+		flows   []dnsFlowKey
+	)
+	iter := pending.Iterate()
+	for iter.Next(&key, &req) {
+		if req.StartNs < cutoff {
+			expired = append(expired, key)
+			flows = append(flows, req.Flow)
+		}
+	}
+	if err := iter.Err(); err != nil && !errors.Is(err, ebpf.ErrIterationAborted) {
+		return fmt.Errorf("iterate dns_pending map: %w", err)
+	}
+	for i, k := range expired {
+		// A response may have ended the request since it was read.
+		if err := pending.Delete(&k); err != nil {
+			continue
+		}
+		var values []uint64
+		if err := timeouts.Lookup(&flows[i], &values); err != nil {
+			values = make([]uint64, ebpf.MustPossibleCPU())
+		}
+		values[0]++
+		if err := timeouts.Put(&flows[i], values); err != nil {
+			return fmt.Errorf("update dns_timeouts map: %w", err)
+		}
+	}
+	return nil
+}
+
+// monotonicNow is CLOCK_MONOTONIC in nanoseconds, the clock of bpf_ktime_get_ns.
+func monotonicNow() uint64 {
+	var ts unix.Timespec
+	_ = unix.ClockGettime(unix.CLOCK_MONOTONIC, &ts)
+	return uint64(ts.Nano())
+}
 
 // RTT returns smoothed RTT histograms of established flows.
 func (p *Programs) RTT() ([]flow.HistCount, error) { return p.hists("rtt") }

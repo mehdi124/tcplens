@@ -8,6 +8,8 @@ Kernel-side eBPF programs, written in C and compiled with clang into BPF bytecod
 | `rtt.bpf.c` | `tp_btf/tcp_probe` | Samples the smoothed RTT of received segments into per-flow histograms |
 | `reset.bpf.c` | `tp_btf/tcp_send_reset`, `tp_btf/tcp_receive_reset` | Counts resets sent and received per flow |
 | `connect.bpf.c` | `tp_btf/inet_sock_set_state` | Connect latency histograms by result, opened and closed connection counters |
+| `dns.bpf.c` | `tp_btf/net_dev_queue`, `tp_btf/netif_receive_skb` | DNS request latency by response code, and pending requests for timeouts (opt-in) |
+| `drop.bpf.c` | `tp_btf/kfree_skb` | Dropped TCP packets by drop reason |
 | `common.h` | — | Flow key, socket → flow helper, per-CPU counter helper |
 | `hist.h` | — | Log2 latency histograms (1 µs … ~8 s, 24 slots) aggregated per CPU |
 | `testing/hist_test.bpf.c` | `syscall` (test only) | Lets Go tests check that kernel and user space bucket values identically |
@@ -38,7 +40,8 @@ make docker-generate     # anywhere with Docker (uses hack/builder)
   a `raw_tp` twin for kernels without built-in BTF; keep the shared logic in helpers that read
   through CO-RE only, since `raw_tp` arguments cannot be dereferenced directly.
 - No unbounded loops, keep the stack small, read kernel memory through CO-RE helpers.
-- Never read packet payloads.
+- Never read packet payloads. The one exception is the opt-in DNS program, which reads the
+  first four bytes of DNS messages (id and flags) and nothing after them.
 
 ## License
 
