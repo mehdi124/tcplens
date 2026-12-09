@@ -17,6 +17,7 @@ Exporting:
 | Page | What it covers |
 | --- | --- |
 | [OTLP export](./otlp.md) | Pushing the same metrics to an OpenTelemetry collector |
+| [kubectl tcplens top](./top.md) | A live per-workload view in the terminal, read from the agents |
 
 How flows are labeled:
 

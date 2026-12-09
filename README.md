@@ -109,6 +109,13 @@ push the same metrics over [OTLP](docs/features/otlp.md).
 See [Installation](docs/installation.md) for other Prometheus setups, Pod Security admission and
 upgrades.
 
+No Prometheus yet? The [`kubectl tcplens top`](docs/features/top.md) plugin reads the agents
+directly and shows the busiest and unhealthiest workload pairs in the terminal:
+
+```bash
+kubectl tcplens top -n shop --sort retransmits --watch
+```
+
 On any Linux host with BTF (standalone mode, labeled by IP address):
 
 ```bash
@@ -177,7 +184,7 @@ capture or flow log tells you *why*.
 - [ ] DNS latency
 - [x] Drop reasons from `skb:kfree_skb` (`tcp_drops_total{reason}`, Linux 5.17+)
 - [x] OTLP metrics export
-- [ ] `kubectl tcplens top`: a live per-pod view
+- [x] `kubectl tcplens top`: a live per-workload view in the terminal
 - [ ] Kernels without built-in BTF (BTFHub)
 
 Ideas and votes on the roadmap are welcome in [issues](https://github.com/mehdi124/tcplens/issues).

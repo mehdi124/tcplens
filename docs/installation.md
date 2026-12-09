@@ -100,6 +100,11 @@ annotations by default, so nothing else is needed. Turn them off with
 To push the metrics to an OpenTelemetry collector instead of (or besides) scraping, set
 `otlp.endpoint`; see [OTLP export](./features/otlp.md).
 
+## kubectl plugin
+
+For a live view in the terminal without Prometheus, install the
+[`kubectl tcplens top`](./features/top.md) plugin from the release archives.
+
 ## Grafana
 
 ```bash

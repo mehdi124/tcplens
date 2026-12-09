@@ -64,6 +64,9 @@ The informers keep only what labeling needs (names, namespaces, owner references
 pod UIDs and the mirror pod annotation) and discard the rest of each object, such as
 environment variables and annotations, as it arrives.
 
+The [`kubectl tcplens top`](./features/top.md#permissions) plugin runs with the permissions of
+whoever runs it: it needs `list` on pods and `get` on `pods/proxy` in the agent namespace.
+
 ## What is collected
 
 Kernel maps hold one entry per flow, keyed by:
