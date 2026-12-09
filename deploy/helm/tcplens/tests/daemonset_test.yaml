@@ -58,22 +58,22 @@ tests:
         port: 9999
         extraArgs: ["--max-flows=4096"]
     asserts:
-      - contains: {path: spec.template.spec.containers[0].args, content: --collect-interval=10s}
-      - contains: {path: spec.template.spec.containers[0].args, content: --max-peers=100}
-      - contains: {path: spec.template.spec.containers[0].args, content: --idle-timeout=1h}
-      - contains: {path: spec.template.spec.containers[0].args, content: --rtt-sample-rate=0}
-      - contains: {path: spec.template.spec.containers[0].args, content: --attach-mode=fentry}
-      - contains: {path: spec.template.spec.containers[0].args, content: --log-level=debug}
-      - contains: {path: spec.template.spec.containers[0].args, content: --enable-pprof}
-      - contains: {path: spec.template.spec.containers[0].args, content: --listen-address=:9999}
-      - contains: {path: spec.template.spec.containers[0].args, content: --max-flows=4096}
-      - equal: {path: spec.template.spec.containers[0].ports[0].containerPort, value: 9999}
+      - contains: {path: "spec.template.spec.containers[0].args", content: --collect-interval=10s}
+      - contains: {path: "spec.template.spec.containers[0].args", content: --max-peers=100}
+      - contains: {path: "spec.template.spec.containers[0].args", content: --idle-timeout=1h}
+      - contains: {path: "spec.template.spec.containers[0].args", content: --rtt-sample-rate=0}
+      - contains: {path: "spec.template.spec.containers[0].args", content: --attach-mode=fentry}
+      - contains: {path: "spec.template.spec.containers[0].args", content: --log-level=debug}
+      - contains: {path: "spec.template.spec.containers[0].args", content: --enable-pprof}
+      - contains: {path: "spec.template.spec.containers[0].args", content: --listen-address=:9999}
+      - contains: {path: "spec.template.spec.containers[0].args", content: --max-flows=4096}
+      - equal: {path: "spec.template.spec.containers[0].ports[0].containerPort", value: 9999}
       - equal: {path: "spec.template.metadata.annotations[\"prometheus.io/port\"]", value: "9999"}
 
   - it: probes the health endpoints
     asserts:
-      - equal: {path: spec.template.spec.containers[0].livenessProbe.httpGet.path, value: /healthz}
-      - equal: {path: spec.template.spec.containers[0].readinessProbe.httpGet.path, value: /readyz}
+      - equal: {path: "spec.template.spec.containers[0].livenessProbe.httpGet.path", value: /healthz}
+      - equal: {path: "spec.template.spec.containers[0].readinessProbe.httpGet.path", value: /readyz}
 
   - it: runs on every node by default
     asserts:
@@ -86,9 +86,9 @@ tests:
       image: {repository: registry.example.com/tcplens, tag: dev, pullPolicy: Always}
       imagePullSecrets: [{name: regcred}]
     asserts:
-      - equal: {path: spec.template.spec.containers[0].image, value: registry.example.com/tcplens:dev}
-      - equal: {path: spec.template.spec.containers[0].imagePullPolicy, value: Always}
-      - equal: {path: spec.template.spec.imagePullSecrets[0].name, value: regcred}
+      - equal: {path: "spec.template.spec.containers[0].image", value: registry.example.com/tcplens:dev}
+      - equal: {path: "spec.template.spec.containers[0].imagePullPolicy", value: Always}
+      - equal: {path: "spec.template.spec.imagePullSecrets[0].name", value: regcred}
 
   - it: can drop the scrape annotations
     set:

@@ -10,7 +10,7 @@ tests:
     template: templates/service.yaml
     asserts:
       - equal: {path: spec.clusterIP, value: None}
-      - equal: {path: spec.ports[0].port, value: 9890}
+      - equal: {path: "spec.ports[0].port", value: 9890}
 
   - it: creates no ServiceMonitor by default
     template: templates/servicemonitor.yaml
@@ -24,8 +24,8 @@ tests:
     asserts:
       - isKind: {of: ServiceMonitor}
       - equal: {path: metadata.labels.release, value: kube-prometheus-stack}
-      - equal: {path: spec.endpoints[0].interval, value: 15s}
-      - equal: {path: spec.endpoints[0].relabelings[0].targetLabel, value: node}
+      - equal: {path: "spec.endpoints[0].interval", value: 15s}
+      - equal: {path: "spec.endpoints[0].relabelings[0].targetLabel", value: node}
 
   - it: needs the service for the ServiceMonitor
     template: templates/servicemonitor.yaml
