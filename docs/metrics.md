@@ -73,6 +73,12 @@ are accurate to within a factor of two; the mean (`_sum / _count`) is exact.
 | `tcplens_agent_build_info` | gauge | `commit`, `goversion`, `kernel`, `platform`, `version` | Build and runtime information about the agent (value is always 1). |
 | `tcplens_agent_collect_duration_seconds` | histogram | — | Time spent reading kernel maps per collection. |
 | `tcplens_agent_collect_errors_total` | counter | — | Failed reads of kernel maps. |
+| `tcplens_xdp_dry_run` | gauge | — | 1 if the XDP filter only counts what it would drop, 0 if it drops. |
+| `tcplens_xdp_packets_total` | counter | `interface`, `verdict` | Packets the XDP filter saw, by interface and verdict: passed, blocked (source in a block rule) or rate_limited. In dry-run mode blocked and rate_limited packets were passed. |
+| `tcplens_xdp_rules` | gauge | — | Rules loaded into the XDP filter. |
+
+With the [XDP filter](./features/xdp.md) enabled (`--xdp-interfaces`), `tcplens_xdp_*` metrics
+are added; `verdict` is `passed`, `blocked` or `rate_limited`.
 
 The agent also exports the standard `go_*` and `process_*` metrics of the Prometheus Go
 client.

@@ -8,7 +8,7 @@ can access, what it collects and how to verify what you run. To report a vulnera
 
 - **Observes, never changes.** The eBPF programs are tracing programs attached to TCP
   tracepoints. They cannot drop, modify or redirect packets, and they do not touch application
-  memory.
+  memory. The one exception is the optional [XDP filter](#xdp-filter), off unless configured.
 - **No payloads.** Only connection metadata leaves the kernel: addresses, ports, the cgroup id
   of the socket, TCP state and counters. Not one byte of data sent over a connection is read;
   for dropped packets without a socket, only the IP header is read. The opt-in
@@ -51,6 +51,21 @@ and inode numbers. No file inside the cgroups is read.
 These settings exceed the `baseline` [Pod Security Standard](https://kubernetes.io/docs/concepts/security/pod-security-standards/),
 which allows neither `CAP_BPF` nor `hostPath`, so the agent's namespace needs the `privileged`
 level ([how](./installation.md#pod-security-admission)). Keep that namespace for tcplens only.
+
+## XDP filter
+
+The optional [XDP packet filter](./features/xdp.md) is the only part of tcplens that drops
+packets. It is off unless `--xdp-interfaces` names interfaces. When the chart enables it, the
+agent runs with:
+
+| Change | Why |
+| --- | --- |
+| `CAP_NET_ADMIN` added | Attaching XDP programs to interfaces |
+| `hostNetwork: true` | The node's interfaces are only visible from its network namespace; the agent can then also open sockets on the node's addresses |
+
+The chart starts it in dry-run mode. Its rules come from a ConfigMap the agent can only read;
+whoever can edit that ConfigMap decides which sources the nodes drop, so restrict write access
+to the agent's namespace accordingly.
 
 ## Kubernetes RBAC
 

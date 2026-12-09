@@ -10,6 +10,7 @@ Kernel-side eBPF programs, written in C and compiled with clang into BPF bytecod
 | `connect.bpf.c` | `tp_btf/inet_sock_set_state` | Connect latency histograms by result, opened and closed connection counters |
 | `dns.bpf.c` | `tp_btf/net_dev_queue`, `tp_btf/netif_receive_skb` | DNS request latency by response code, and pending requests for timeouts (opt-in) |
 | `drop.bpf.c` | `tp_btf/kfree_skb` | Dropped TCP packets by drop reason |
+| `xdp.bpf.c` | `xdp` on `--xdp-interfaces` | Optional source blocklist and per-source rate limit; the only program that drops packets |
 | `common.h` | — | Flow key, socket → flow helper, per-CPU counter helper |
 | `hist.h` | — | Log2 latency histograms (1 µs … ~8 s, 24 slots) aggregated per CPU |
 | `testing/hist_test.bpf.c` | `syscall` (test only) | Lets Go tests check that kernel and user space bucket values identically |

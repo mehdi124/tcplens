@@ -19,6 +19,10 @@ line wins over the environment.
 | `--rtt-sample-rate` | `8` | Sample the RTT of one received segment in N; `1` samples every segment, `0` disables RTT ([details](./features/rtt.md)) |
 | `--attach-mode` | `auto` | Kernel hook type: `auto` (BTF tracepoints, falling back to fentry, then raw tracepoints), `tp_btf`, `fentry` or `raw_tp` |
 | `--dns` | `false` | Measure DNS request latency over UDP ([details](./features/dns.md)) |
+| `--xdp-interfaces` | | Attach the [XDP filter](./features/xdp.md) to these interfaces (comma separated); empty disables it |
+| `--xdp-rules` | | XDP rules file, reloaded when it changes |
+| `--xdp-rate-limit` | `0` | XDP: packets per second per source address; `0` disables |
+| `--xdp-dry-run` | `false` | XDP: count what would be dropped, drop nothing |
 | `--kernel-btf` | | BTF file of the running kernel, or a directory of `<kernel release>.btf` files, for kernels without BTF ([details](./features/btfhub.md)) |
 | `--ephemeral-range-path` | `/proc/sys/net/ipv4/ip_local_port_range` | File with the local ephemeral port range; only a fallback, the kernel programs tell clients from servers |
 
@@ -97,6 +101,16 @@ helm show values tcplens/tcplens
 
 The chart always runs the agent with `--kubernetes=true` and `--cgroup-root=/host/sys/fs/cgroup`,
 and sets `NODE_NAME` from the pod's node (exported over OTLP as `k8s.node.name`).
+
+### XDP filter
+
+| Value | Default | Effect |
+| --- | --- | --- |
+| `xdp.interfaces` | `[]` | `--xdp-interfaces`; non-empty enables the filter, hostNetwork and `NET_ADMIN` |
+| `xdp.dryRun` | `true` | `--xdp-dry-run` |
+| `xdp.rateLimit` | `0` | `--xdp-rate-limit` |
+| `xdp.rules` | `[]` | rules rendered into a ConfigMap mounted as `--xdp-rules` |
+| `xdp.existingConfigMap` | `""` | your own ConfigMap (key `rules`) instead of `xdp.rules` |
 
 ### OTLP
 

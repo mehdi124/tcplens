@@ -45,6 +45,7 @@ with clang and [bpf2go](https://github.com/cilium/ebpf/tree/main/cmd/bpf2go) and
 | `connect.bpf.c` | `sock:inet_sock_set_state` (`tcp_set_state`) | `connect_start`, `connect_latency`, `connections` | start time, log2 histogram, open/close counters |
 | `reset.bpf.c` | `tcp:tcp_send_reset`, `tcp:tcp_receive_reset` (`tcp_send_active_reset`, `tcp_reset`) | `resets` | counter |
 | `drop.bpf.c` | `skb:kfree_skb` (none; Linux 5.17+) | `drops` | counter, tagged with the kernel drop reason |
+| `xdp.bpf.c` (opt-in) | XDP on `--xdp-interfaces` | `xdp_rules_v4`, `xdp_rules_v6`, `xdp_windows`, `xdp_stats` | LPM tries of block/allow rules, per-source 1-second windows, verdict counters; drops packets |
 | `dns.bpf.c` (opt-in) | `net:net_dev_queue`, `net:netif_receive_skb` (raw_tp) | `dns_pending`, `dns_latency`, `dns_timeouts` | pending queries by id, log2 histogram by response code, timeout counter written by the agent |
 
 **Attaching.** Every program first attaches to its tracepoint as a BTF-enabled raw tracepoint

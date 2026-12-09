@@ -18,6 +18,12 @@ Exporting:
 | Page | What it covers |
 | --- | --- |
 | [OTLP export](./otlp.md) | Pushing the same metrics to an OpenTelemetry collector |
+
+Acting on traffic (opt-in):
+
+| Page | What it covers |
+| --- | --- |
+| [XDP packet filter](./xdp.md) | Source blocklist and per-source rate limit on node interfaces; the only feature that drops packets |
 | [kubectl tcplens top](./top.md) | A live per-workload view in the terminal, read from the agents |
 
 How flows are labeled:
