@@ -66,10 +66,10 @@ entries:
           url: https://github.com/mehdi124/tcplens/blob/main/docs/security.md
     apiVersion: v2
     appVersion: 0.1.0
-    created: "2026-12-09T09:28:48.874826662Z"
+    created: "2026-12-09T13:13:30.294649036Z"
     description: eBPF TCP latency and retransmit metrics for every Kubernetes pod,
       with no sidecars.
-    digest: f0adcc706a93cb8f38541182e0b367c5890d788c97aecd16c643ce29111ea873
+    digest: 8b859c16de105992d412bfc73efacc0ec545f5259538a59ac2e054fad1e7957e
     home: https://github.com/mehdi124/tcplens
     icon: https://raw.githubusercontent.com/mehdi124/tcplens/main/docs/assets/logo.svg
     keywords:
@@ -90,4 +90,4 @@ entries:
     urls:
     - https://github.com/mehdi124/tcplens/releases/download/v0.1.0/tcplens-0.1.0.tgz
     version: 0.1.0
-generated: "2026-12-09T09:45:55.691690544Z"
+generated: "2026-12-09T13:13:30.293821245Z"
