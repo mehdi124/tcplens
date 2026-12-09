@@ -96,3 +96,9 @@ sum by (instance, verdict) (rate(tcplens_xdp_packets_total{verdict!="passed"}[5m
 - Sources are addresses, not users: many clients behind one NAT share one limit.
 - Not a firewall replacement: no ports, protocols or connection state. Use NetworkPolicies or
   the node's firewall for those.
+
+## Dashboard and alerts
+
+The [dashboard](../grafana.md#xdp-filter) has an XDP filter row, and the chart's
+[alerts](../alerts.md#tcplensxdpdropping) include TcplensXDPDropping, which fires while the
+filter is enforcing and dropping.

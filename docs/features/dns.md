@@ -89,3 +89,8 @@ counted.
 - IPv6 packets with extension headers before UDP, and fragmented responses, are not measured.
 - Requests are matched by addresses, client port and id. Software that sends many queries
   from one port with the same id at once can mix them up.
+
+## Dashboard and alerts
+
+The [dashboard](../grafana.md#dns) has a DNS row, and the chart's [alerts](../alerts.md)
+include TcplensDNSErrors and TcplensDNSLatencyHigh.

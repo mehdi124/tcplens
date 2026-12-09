@@ -74,6 +74,29 @@ Needs Linux 5.17 or newer on the nodes; see [TCP drops](./features/drops.md).
 | Drops by reason | Why the kernel drops TCP packets. A steady `no_socket` rate is normal on hosts reachable from outside (scans); `netfilter_drop` means a firewall or NetworkPolicy; backlog and memory reasons mean a receiver that cannot keep up |
 | Drops by workload pair | Which workloads the dropped packets were addressed to (left) and came from (right) |
 
+### DNS
+
+Needs [DNS latency](./features/dns.md) on the agents (`agent.dns=true`).
+
+| Panel | What to look for |
+| --- | --- |
+| DNS p99 by workload and server | Slow DNS servers. In-cluster DNS usually answers in a few milliseconds; the node's own resolver (`host`) talks to upstream servers and is slower |
+| DNS responses by code | `nxdomain` is normal with Kubernetes search domains; `servfail` means the server failed |
+| DNS errors and timeouts by workload | Workloads whose queries fail or get no answer within 5 seconds |
+| DNS queries by workload | Query rate per client, answered and unanswered. A busy client may lack a DNS cache |
+
+### XDP filter
+
+Needs the [XDP filter](./features/xdp.md). These panels show every agent and ignore the
+variables.
+
+| Panel | What to look for |
+| --- | --- |
+| XDP mode, XDP rules | `Dry run` or `Enforcing`, and how many rules are loaded |
+| XDP blocked, XDP rate limited | Packets per second that matched a block rule or went over the rate limit. In dry run they were passed |
+| XDP packets by verdict | All packets the filter saw, by verdict |
+| XDP blocked and rate limited by node | The nodes and interfaces the dropped traffic was aimed at |
+
 ### Agent
 
 **Agents** reporting (should equal your node count), **Attached programs**, **Collect errors**
@@ -81,36 +104,9 @@ per second (should be zero) and the largest **Agent memory**.
 
 ## Alerts
 
-The dashboard has no alert rules. Starting points, to adjust to your traffic:
-
-```yaml
-groups:
-  - name: tcplens
-    rules:
-      - alert: TCPRetransmitRateHigh
-        expr: |
-          sum by (local_namespace, local_workload, remote_workload) (rate(tcplens_tcp_retransmits_total{state="ESTABLISHED"}[5m]))
-            > 5
-        for: 10m
-        annotations:
-          summary: "{{ $labels.local_workload }} retransmits {{ $value | humanize }}/s to {{ $labels.remote_workload }}"
-
-      - alert: TCPConnectFailures
-        expr: |
-          sum by (local_namespace, local_workload, remote_workload, result) (rate(tcplens_tcp_connect_duration_seconds_count{result!="ok"}[5m]))
-            > 1
-        for: 5m
-        annotations:
-          summary: "{{ $labels.local_workload }} cannot reach {{ $labels.remote_workload }}: {{ $labels.result }}"
-
-      - alert: TcplensAgentMissing
-        expr: count(kube_node_info) > count(up{job=~".*tcplens.*"} == 1)
-        for: 15m
-        annotations:
-          summary: "Some nodes have no running tcplens agent"
-```
-
-The last rule needs kube-state-metrics and a job name containing `tcplens`.
+The dashboard has no alert rules of its own. The chart can create them as a PrometheusRule
+(`prometheusRule.enabled=true`); see [Alerts](./alerts.md) for each rule and what to do when it
+fires.
 
 ## Changing the dashboard
 
