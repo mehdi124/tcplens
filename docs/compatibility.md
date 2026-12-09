@@ -3,11 +3,14 @@
 ## Kernels
 
 tcplens needs **Linux 5.8 or newer with BTF** (`/sys/kernel/btf/vmlinux`), on x86-64 or arm64.
+Kernels 5.4 to 5.7, and kernels without BTF, work with a BTF file from BTFHub
+([kernels without BTF](./features/btfhub.md)).
 
 | Kernel feature | Since | Used for |
 | --- | --- | --- |
 | `CAP_BPF`, `CAP_PERFMON` | 5.8 | Running without `CAP_SYS_ADMIN` |
-| BTF-typed tracepoints (`tp_btf`) | 5.5 | Every program; fentry is the fallback (`--attach-mode`) |
+| BTF-typed tracepoints (`tp_btf`) | 5.5 | Every program; fentry, then raw tracepoints are the fallbacks (`--attach-mode`) |
+| Raw tracepoints (`raw_tp`), global data | 4.17, 5.2 | Kernels without BTF or before 5.5 |
 | `tcp_probe`, `tcp_retransmit_skb`, `tcp_send_reset`, `tcp_receive_reset`, `inet_sock_set_state` tracepoints | 4.15–4.16 | The metrics |
 | Drop reason in the `kfree_skb` tracepoint | 5.17 | [TCP drops](./features/drops.md); disabled with a warning on older kernels |
 | cgroup v2 socket ids (`sk_cgrp_data`) | 4.5 | Matching sockets to pods; both the 5.15+ and the older layout are handled |
@@ -20,7 +23,7 @@ running kernel's BTF at load time. Nothing is compiled on the node.
 
 | Kernel | Where |
 | --- | --- |
-| 5.10, 5.15, 6.1, 6.6, 6.12 (LTS) and the latest stable | Nightly [kernel matrix](../.github/workflows/kernels.yml): every program loaded, attached and exercised |
+| 5.4 (raw tracepoints), 5.10, 5.15, 6.1, 6.6, 6.12 (LTS) and the latest stable | Nightly [kernel matrix](../.github/workflows/kernels.yml): every program loaded, attached and exercised |
 | Ubuntu runner kernel (6.x) | Every CI run: BPF tests, standalone end-to-end test, Kubernetes end-to-end tests on kind |
 | Docker Desktop (6.x, arm64) | Development |
 
@@ -38,8 +41,8 @@ by default:
 | Amazon Linux | 2023 (Amazon Linux 2 with the 5.10 kernel also has BTF) |
 | Bottlerocket, Flatcar, Talos | current releases |
 
-Check a node with `ls /sys/kernel/btf/vmlinux` and `uname -r`. Kernels without BTF are not
-supported: tcplens does not ship BTF files for them.
+Check a node with `ls /sys/kernel/btf/vmlinux` and `uname -r`. For kernels without BTF, give
+the agent a BTF file from BTFHub ([how](./features/btfhub.md)); tcplens does not ship them.
 
 ## Kubernetes
 
@@ -64,7 +67,7 @@ supported: tcplens does not ship BTF files for them.
 ## Not supported
 
 - Windows nodes (the chart's node selector skips them).
-- Kernels older than 5.8 or without BTF.
+- Kernels older than 5.4, and kernels older than 5.8 or without BTF unless given a BTF file.
 - gVisor and Kata Containers sandboxes: their TCP stacks are not the host kernel's, so their
   connections are not seen.
 - UDP and QUIC: tcplens measures TCP only.

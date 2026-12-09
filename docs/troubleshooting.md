@@ -12,8 +12,10 @@ journalctl -u tcplens                              # systemd
 | Log or symptom | Cause | Fix |
 | --- | --- | --- |
 | Pods stay `Pending` or the DaemonSet has 0 pods, events say `violates PodSecurity` | The namespace enforces the `baseline` or `restricted` Pod Security Standard | `kubectl label namespace tcplens pod-security.kubernetes.io/enforce=privileged` ([why](./security.md#capabilities)) |
-| `kernel BTF not found at /sys/kernel/btf/vmlinux` | The kernel was built without `CONFIG_DEBUG_INFO_BTF` | Use a node image with BTF; see [compatibility](./compatibility.md) |
-| `kernel does not support BPF tracing programs` | Linux older than 5.8 | Upgrade the node's kernel |
+| `kernel BTF not found at /sys/kernel/btf/vmlinux` | The kernel was built without `CONFIG_DEBUG_INFO_BTF` | Use a node image with BTF, or pass a BTF file with `--kernel-btf` ([kernels without BTF](./features/btfhub.md)) |
+| `kernel BTF: no <release>.btf in <dir>` | `--kernel-btf` points at a directory without a file for this kernel | Add the file for `uname -r` |
+| `kernel does not support BPF tracing programs` | Linux older than 5.4, or older than 5.5 without `--kernel-btf` | Upgrade the node's kernel, or use a BTF file |
+| `operation not permitted` loading programs on a kernel before 5.8 | No `CAP_BPF` before 5.8 | Add `SYS_ADMIN` to the capabilities ([how](./features/btfhub.md#run-with-it)) |
 | `operation not permitted` while loading | Missing capabilities, or a security module blocks `bpf()` | Check that `securityContext` was not overridden; on hosts with AppArmor or SELinux policies for containers, see below |
 | `fentry needs BPF trampolines` | `--attach-mode fentry` on a kernel without fentry | Use `--attach-mode auto` |
 | `load eBPF programs: ... verifier` | The verifier rejected a program on this kernel | Please [open an issue](https://github.com/mehdi124/tcplens/issues) with the full log and `uname -r` |

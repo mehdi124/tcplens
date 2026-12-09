@@ -49,11 +49,13 @@ with clang and [bpf2go](https://github.com/cilium/ebpf/tree/main/cmd/bpf2go) and
 **Attaching.** Every program first attaches to its tracepoint as a BTF-enabled raw tracepoint
 (`tp_btf`): tracepoints are a stable kernel interface, and `tp_btf` needs neither tracefs nor the
 trace record layout. If that fails, the same logic attaches with `fentry` to the kernel function
-behind the tracepoint. A feature that cannot attach at all is disabled with a warning and the
+behind the tracepoint, and then as a plain raw tracepoint (`raw_tp`), which kernels without
+built-in BTF or before 5.5 support ([kernels without BTF](./features/btfhub.md)). A feature that cannot attach at all is disabled with a warning and the
 others keep running. What was attached is exported as `tcplens_agent_bpf_program_info`.
 
 **CO-RE.** Programs read kernel structs through BTF relocations (`BPF_CORE_READ`), so one object
-runs on every kernel from 5.8 that ships BTF, whatever the struct layouts.
+runs on every kernel from 5.8 that ships BTF, whatever the struct layouts. With `--kernel-btf`
+the relocations use a BTF file instead of the kernel's own.
 
 **Flow key.** Every map is keyed by the same `struct flow_key`
 ([`bpf/common.h`](../bpf/common.h)): local and remote address (IPv4 or IPv6), local and remote

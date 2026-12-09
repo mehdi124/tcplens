@@ -167,7 +167,8 @@ capture or flow log tells you *why*.
 ## Requirements
 
 - Linux kernel 5.8+ with BTF (`/sys/kernel/btf/vmlinux`) — EKS, GKE, AKS, Ubuntu 22.04+,
-  Debian 12+ and RHEL 9 all qualify
+  Debian 12+ and RHEL 9 all qualify. Linux 5.4+ and kernels without BTF work with a
+  [BTFHub file](docs/features/btfhub.md)
 - cgroup v2 for per-pod attribution
 - Kubernetes 1.27+ (or run standalone on any Linux host)
 - Three capabilities, not privileged: `CAP_BPF`, `CAP_PERFMON`, `CAP_SYS_RESOURCE`
@@ -185,7 +186,7 @@ capture or flow log tells you *why*.
 - [x] Drop reasons from `skb:kfree_skb` (`tcp_drops_total{reason}`, Linux 5.17+)
 - [x] OTLP metrics export
 - [x] `kubectl tcplens top`: a live per-workload view in the terminal
-- [ ] Kernels without built-in BTF (BTFHub)
+- [x] Kernels without built-in BTF and Linux 5.4 (BTFHub files)
 
 Ideas and votes on the roadmap are welcome in [issues](https://github.com/mehdi124/tcplens/issues).
 

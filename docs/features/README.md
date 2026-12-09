@@ -26,6 +26,12 @@ How flows are labeled:
 | [Kubernetes labels](./kubernetes-labels.md) | Pod, workload, Service and node labels instead of IP addresses |
 | [Cardinality limits](./cardinality.md) | The per-source peer limit, the `other` peer and the idle timeout |
 
+Running on:
+
+| Page | What it covers |
+| --- | --- |
+| [Kernels without BTF](./btfhub.md) | BTFHub files, raw tracepoints and Linux 5.4 |
+
 ## Labels
 
 Every flow metric describes the two ends of a connection plus a service port and a role. Which
