@@ -5,6 +5,51 @@ entries:
       artifacthub.io/category: monitoring-logging
       artifacthub.io/images: |
         - name: tcplens
+          image: ghcr.io/mehdi124/tcplens:v0.2.0-rc.2
+          platforms:
+            - linux/amd64
+            - linux/arm64
+      artifacthub.io/license: Apache-2.0
+      artifacthub.io/links: |
+        - name: Documentation
+          url: https://github.com/mehdi124/tcplens/tree/main/docs
+        - name: Metrics reference
+          url: https://github.com/mehdi124/tcplens/blob/main/docs/metrics.md
+        - name: Grafana dashboard
+          url: https://github.com/mehdi124/tcplens/blob/main/docs/grafana.md
+        - name: Security
+          url: https://github.com/mehdi124/tcplens/blob/main/docs/security.md
+      artifacthub.io/prerelease: "true"
+    apiVersion: v2
+    appVersion: 0.2.0-rc.2
+    created: "2026-12-10T13:57:36.035980788Z"
+    description: eBPF TCP latency and retransmit metrics for every Kubernetes pod,
+      with no sidecars.
+    digest: 136f83a229e0f3d428967220079269c94c72b5645d4b9422757adfb088852875
+    home: https://github.com/mehdi124/tcplens
+    icon: https://raw.githubusercontent.com/mehdi124/tcplens/main/docs/assets/logo.svg
+    keywords:
+    - ebpf
+    - tcp
+    - network
+    - observability
+    - prometheus
+    - latency
+    kubeVersion: '>=1.27.0-0'
+    maintainers:
+    - name: mehdi124
+      url: https://github.com/mehdi124
+    name: tcplens
+    sources:
+    - https://github.com/mehdi124/tcplens
+    type: application
+    urls:
+    - https://github.com/mehdi124/tcplens/releases/download/v0.2.0-rc.2/tcplens-0.2.0-rc.2.tgz
+    version: 0.2.0-rc.2
+  - annotations:
+      artifacthub.io/category: monitoring-logging
+      artifacthub.io/images: |
+        - name: tcplens
           image: ghcr.io/mehdi124/tcplens:v0.2.0-rc.1
           platforms:
             - linux/amd64
@@ -90,4 +135,4 @@ entries:
     urls:
     - https://github.com/mehdi124/tcplens/releases/download/v0.1.0/tcplens-0.1.0.tgz
     version: 0.1.0
-generated: "2026-12-09T13:14:53.329374297Z"
+generated: "2026-12-10T13:57:36.034723463Z"
