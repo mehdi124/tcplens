@@ -2,7 +2,7 @@
 # so eBPF code can be built and tested from macOS (Docker Desktop runs a Linux kernel with BTF).
 FROM golang:1.26 AS go
 
-FROM ubuntu:24.04
+FROM ubuntu:24.10
 ENV DEBIAN_FRONTEND=noninteractive
 RUN apt-get update \
  && apt-get install -y --no-install-recommends \
