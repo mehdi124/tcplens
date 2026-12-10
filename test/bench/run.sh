@@ -1,9 +1,12 @@
 #!/usr/bin/env bash
-# Overhead benchmark: opens TCP connections at a fixed rate without and with the agent, and
-# reports what the agent costs: user-space CPU, in-kernel BPF time, memory and the effect on the
-# load itself. Needs Linux and root.
+# Overhead benchmark: generates load at a fixed rate without and with the agent, and reports
+# what the agent costs: user-space CPU, in-kernel BPF time, memory and the effect on the load
+# itself. Needs Linux and root.
 #
 #   test/bench/run.sh <tcplens-agent> <load> [rate] [duration-seconds]
+#
+# MODE=tcp (default) opens TCP connections; MODE=dns sends DNS queries over UDP. AGENT_ARGS adds
+# agent flags, for example AGENT_ARGS=--dns.
 #
 # Results are printed as a Markdown table and saved under test/bench/results/.
 set -euo pipefail
@@ -13,6 +16,9 @@ LOAD=${2:?usage: run.sh <tcplens-agent> <load> [rate] [duration-seconds]}
 RATE=${3:-10000}
 DURATION=${4:-30}
 PORT=19890
+MODE=${MODE:-tcp}
+AGENT_ARGS=${AGENT_ARGS:-}
+if [[ ${MODE} == dns ]]; then unit="queries"; what="DNS query"; else unit="connections"; what="Connect"; fi
 RESULTS=${RESULTS:-$(dirname "$0")/results}
 
 log() { echo "--- $*" >&2; }
@@ -48,12 +54,13 @@ trap cleanup EXIT
 sysctl -qw kernel.bpf_stats_enabled=1
 sysctl -qw net.ipv4.ip_local_port_range="10000 65000"
 
-log "baseline: ${RATE} connections/s for ${DURATION}s without the agent"
-base=$("${LOAD}" -rate "${RATE}" -duration "${DURATION}s")
+log "baseline: ${RATE} ${unit}/s for ${DURATION}s without the agent"
+base=$("${LOAD}" -mode "${MODE}" -rate "${RATE}" -duration "${DURATION}s")
 sleep 2
 
 log "starting the agent"
-"${AGENT}" --listen-address ":${PORT}" --kubernetes=false --log-level warn &
+# shellcheck disable=SC2086 # AGENT_ARGS holds several flags
+"${AGENT}" --listen-address ":${PORT}" --kubernetes=false --log-level warn ${AGENT_ARGS} &
 agent_pid=$!
 for _ in $(seq 50); do
 	curl -sf "localhost:${PORT}/readyz" >/dev/null && break
@@ -64,13 +71,13 @@ curl -sf "localhost:${PORT}/readyz" >/dev/null || { echo "agent not ready" >&2; 
 cpu0=$(cpu_ticks "${agent_pid}")
 bpf0=$(bpf_ns "${agent_pid}")
 t0=$(date +%s.%N)
-log "with the agent: ${RATE} connections/s for ${DURATION}s"
-with=$("${LOAD}" -rate "${RATE}" -duration "${DURATION}s")
+log "with the agent (${AGENT_ARGS:-default flags}): ${RATE} ${unit}/s for ${DURATION}s"
+with=$("${LOAD}" -mode "${MODE}" -rate "${RATE}" -duration "${DURATION}s")
 t1=$(date +%s.%N)
 cpu1=$(cpu_ticks "${agent_pid}")
 bpf1=$(bpf_ns "${agent_pid}")
 sleep 6 # one more collection, then read memory and series
-series=$(curl -sf "localhost:${PORT}/metrics" | grep -c '^tcplens_tcp_')
+series=$(curl -sf "localhost:${PORT}/metrics" | grep -cE '^tcplens_(tcp|dns)_')
 rss_kb=$(status_kb "${agent_pid}" VmRSS)
 hwm_kb=$(status_kb "${agent_pid}" VmHWM)
 
@@ -91,13 +98,14 @@ with_p50=$(json_field "${with}" connect_p50_us)
 stamp=$(date -u +%Y%m%dT%H%M%SZ)
 out="${RESULTS}/${stamp}.md"
 {
-	echo "Kernel $(uname -r), $(nproc) CPUs, ${RATE} connections/s for ${DURATION}s over loopback."
+	echo "Kernel $(uname -r), $(nproc) CPUs, ${RATE} ${unit}/s for ${DURATION}s over loopback, agent flags: ${AGENT_ARGS:-none}."
 	echo
 	echo "| | Without agent | With agent |"
 	echo "| --- | --- | --- |"
-	printf "| Connections/s reached | %.0f | %.0f |\n" "${base_rate}" "${with_rate}"
-	printf "| Connect p50 | %.0f µs | %.0f µs |\n" "${base_p50}" "${with_p50}"
-	printf "| Connect p99 | %.0f µs | %.0f µs |\n" "${base_p99}" "${with_p99}"
+	printf "| %s/s reached | %.0f | %.0f |\n" "${unit^}" "${base_rate}" "${with_rate}"
+	printf "| %s p50 | %.0f µs | %.0f µs |\n" "${what}" "${base_p50}" "${with_p50}"
+	printf "| %s p99 | %.0f µs | %.0f µs |\n" "${what}" "${base_p99}" "${with_p99}"
+	printf "| Failed requests | %.0f | %.0f |\n" "$(json_field "${base}" errors)" "$(json_field "${with}" errors)"
 	echo
 	echo "| Agent cost | Value | Budget |"
 	echo "| --- | --- | --- |"

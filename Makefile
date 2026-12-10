@@ -102,16 +102,18 @@ e2e: e2e-images ## Run the end-to-end tests on a new kind cluster (E2E_KEEP_CLUS
 
 BENCH_RATE     ?= 10000
 BENCH_DURATION ?= 30
+BENCH_MODE     ?= tcp
+BENCH_AGENT_ARGS ?=
 
 .PHONY: bench
 bench: build ## Measure the agent's overhead under connection load (Linux, root)
 	$(GO) build -o $(BIN_DIR)/load ./test/bench/load
-	sudo test/bench/run.sh $(BIN_DIR)/$(BINARY) $(BIN_DIR)/load $(BENCH_RATE) $(BENCH_DURATION)
+	sudo MODE=$(BENCH_MODE) AGENT_ARGS="$(BENCH_AGENT_ARGS)" test/bench/run.sh $(BIN_DIR)/$(BINARY) $(BIN_DIR)/load $(BENCH_RATE) $(BENCH_DURATION)
 
 .PHONY: docker-bench
 docker-bench: ## Run the overhead benchmark inside a privileged builder container
 	$(DOCKER_RUN) bash -c 'go build -o /tmp/tcplens-agent ./cmd/tcplens-agent && go build -o /tmp/load ./test/bench/load && \
-		test/bench/run.sh /tmp/tcplens-agent /tmp/load $(BENCH_RATE) $(BENCH_DURATION)'
+		MODE=$(BENCH_MODE) AGENT_ARGS="$(BENCH_AGENT_ARGS)" test/bench/run.sh /tmp/tcplens-agent /tmp/load $(BENCH_RATE) $(BENCH_DURATION)'
 
 ##@ Docker (eBPF from macOS)
 

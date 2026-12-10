@@ -76,8 +76,10 @@ not labels, so they cannot appear in metrics either.
 ## Cost
 
 Both hooks run for every packet the host sends and receives, of every protocol, and stop after
-reading the IP header unless it is UDP. Expect tens of nanoseconds per packet; on hosts that
-move millions of packets per second, measure before enabling it ([performance](../performance.md)).
+reading the IP header unless it is UDP. Measured on 2 CPUs, that adds about 1 µs of kernel time
+per TCP connection (about 1% of one core at 10,000 connections/s), and each DNS query and its
+answer cost about 1.9 µs ([performance](../performance.md#with-dns-latency---dns)). On hosts
+that move millions of packets per second, measure before enabling it.
 At most 16384 requests are pending at once; beyond that the oldest are forgotten without being
 counted.
 
