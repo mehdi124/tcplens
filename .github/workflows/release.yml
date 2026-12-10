@@ -62,11 +62,12 @@ jobs:
         uses: docker/metadata-action@v5
         with:
           images: ${{ env.IMAGE }}
-          # {{raw}} is the git tag itself (v1.2.3, v1.2.3-rc.1), the tag the chart uses. A pattern
-          # like v{{version}} is ignored for pre-releases, which then lose the v.
+          # {{raw}} is the git tag itself (v1.2.3, v1.2.3-rc.1), the tag the chart uses. Other
+          # patterns fall back to {{version}} (no v) for pre-releases, so vX.Y and latest are
+          # only added for stable releases.
           tags: |
             type=semver,pattern={{raw}}
-            type=semver,pattern=v{{major}}.{{minor}}
+            type=semver,pattern=v{{major}}.{{minor}},enable=${{ !contains(github.ref_name, '-') }}
             type=raw,value=latest,enable=${{ !contains(github.ref_name, '-') }}
       - id: build
         uses: docker/build-push-action@v6
