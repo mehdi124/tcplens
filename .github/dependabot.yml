@@ -50,7 +50,7 @@ updates:
       images:
         patterns: ["*"]
     ignore:
-      # The builder's Ubuntu release decides the clang version the objects are built with;
-      # moving it is a deliberate change.
+      # The builder's Ubuntu release decides the clang version the objects are built with, so
+      # moving it is a deliberate change. Ubuntu versions are not semver: 24.04 to 24.10 looks
+      # like a minor update but leaves an LTS for a short-lived release.
       - dependency-name: "ubuntu"
-        update-types: ["version-update:semver-major"]
