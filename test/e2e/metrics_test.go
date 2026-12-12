@@ -100,7 +100,9 @@ func TestRetransmits(t *testing.T) {
 	})
 }
 
-// TestRTT checks that the injected delay shows up in the RTT both sides measure.
+// TestRTT checks that the injected delay shows up in the RTT both sides measure. The kernel's
+// smoothed RTT can settle a few microseconds under the delay (19.994 ms for 20 ms was seen), so
+// the lower bound leaves 10%.
 func TestRTT(t *testing.T) {
 	for name, labels := range map[string]map[string]string{
 		"server": with(serverToClient(framework.BulkPort), "role", "server"),
@@ -108,7 +110,7 @@ func TestRTT(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			eventually(t, waitMetrics, func(ms framework.Metrics) error {
-				return meanBetween(ms, "tcplens_tcp_rtt_seconds", labels, injectedDelay, time.Second)
+				return meanBetween(ms, "tcplens_tcp_rtt_seconds", labels, injectedDelay*9/10, time.Second)
 			})
 		})
 	}
