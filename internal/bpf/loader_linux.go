@@ -174,6 +174,9 @@ type loadEnv struct {
 	types *btf.Spec
 	// builtinBTF reports whether the kernel has BTF of its own, which tp_btf and fentry need.
 	builtinBTF bool
+	// tracing reports whether tp_btf and fentry can be used: the kernel has BTF of its own and
+	// runs BPF tracing programs (Linux 5.5+). Linux 5.4 can have BTF but only runs raw_tp.
+	tracing bool
 	// legacyProbeRead replaces bpf_probe_read_kernel (Linux 5.5+) by bpf_probe_read in raw_tp
 	// programs.
 	legacyProbeRead bool
@@ -184,7 +187,7 @@ func (e loadEnv) allows(attachType string) bool {
 	if !e.opts.AttachMode.allows(attachType) {
 		return false
 	}
-	return e.builtinBTF || attachType == "raw_tp"
+	return e.tracing || attachType == "raw_tp"
 }
 
 // Load checks kernel support, then loads and attaches every feature it can. A feature that
@@ -216,9 +219,11 @@ func Load(opts Options) (_ *Programs, err error) {
 	if err := rlimit.RemoveMemlock(); err != nil {
 		return nil, fmt.Errorf("remove memlock limit: %w", err)
 	}
-	progType := ebpf.Tracing
-	if !env.builtinBTF || opts.AttachMode == AttachRawTP {
-		progType = ebpf.RawTracepoint
+	// Auto mode only needs raw_tp; tp_btf and fentry are used where the kernel runs them.
+	env.tracing = env.builtinBTF && features.HaveProgramType(ebpf.Tracing) == nil
+	progType := ebpf.RawTracepoint
+	if opts.AttachMode == AttachTPBTF || opts.AttachMode == AttachFentry {
+		progType = ebpf.Tracing
 	}
 	if err := features.HaveProgramType(progType); err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrNoTracing, err)
@@ -351,8 +356,9 @@ func attachFirst(spec *ebpf.CollectionSpec, maps map[string]*ebpf.Map, candidate
 		return prog, l, h, nil
 	}
 	if len(errs) == 0 {
-		if !env.builtinBTF {
-			return nil, nil, hook{}, errors.New("no raw_tp hook available (tp_btf and fentry need BTF built into the kernel)")
+		if !env.tracing {
+			return nil, nil, hook{}, errors.New("no raw_tp hook available (tp_btf and fentry need BTF " +
+				"built into the kernel and Linux 5.5+)")
 		}
 		return nil, nil, hook{}, fmt.Errorf("no %s hook available", env.opts.AttachMode)
 	}

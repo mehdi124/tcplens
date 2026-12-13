@@ -31,7 +31,14 @@ func TestLoadEnvAllows(t *testing.T) {
 			t.Errorf("without kernel BTF allows(%s) = %v, want %v", typ, got, want)
 		}
 	}
-	if !(loadEnv{opts: Options{AttachMode: AttachAuto}, builtinBTF: true}).allows("tp_btf") {
-		t.Error("tp_btf refused on a kernel with BTF")
+	if !(loadEnv{opts: Options{AttachMode: AttachAuto}, builtinBTF: true, tracing: true}).allows("tp_btf") {
+		t.Error("tp_btf refused on a kernel with tracing programs")
+	}
+	// Linux 5.4 can have BTF of its own but cannot run tracing programs.
+	btfNoTracing := loadEnv{opts: Options{AttachMode: AttachAuto}, builtinBTF: true}
+	for typ, want := range map[string]bool{"tp_btf": false, "fentry": false, "raw_tp": true} {
+		if got := btfNoTracing.allows(typ); got != want {
+			t.Errorf("with BTF but no tracing programs allows(%s) = %v, want %v", typ, got, want)
+		}
 	}
 }
