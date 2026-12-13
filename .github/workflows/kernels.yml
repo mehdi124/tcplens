@@ -39,19 +39,20 @@ jobs:
       - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
-      - name: Install vimto and QEMU
-        run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq qemu-system-x86
-          sudo chmod 0666 /dev/kvm
-          # Pinned: vimto v0.5.0 moved from lmb.io/vimto to github.com/go-vimto/vimto, and @latest of
-          # the old path stopped installing.
-          CGO_ENABLED=0 go install github.com/go-vimto/vimto@v0.5.0
+      # Installs the vimto release and QEMU, and opens /dev/kvm to the runner user.
+      - uses: go-vimto/vimto@v0.5.0
       - name: BPF tests on Linux ${{ matrix.kernel }}
         env:
           TCPLENS_BPF_TESTS: "1"
-        # vimto runs the command as the calling user, so start it as root: loading BPF needs it.
+        # -sudo runs the tests as root inside the VM (loading BPF needs it); vimto copies the
+        # environment into the VM. The tests skip without TCPLENS_BPF_TESTS, so fail on a skip
+        # rather than pass without testing anything.
+        shell: bash # -eo pipefail, so a failing test is not hidden by tee
         run: |
           go test -c -o bpf.test ./internal/bpf
-          sudo -E env "PATH=${PATH}" "$(go env GOPATH)/bin/vimto" \
-            -kernel "ghcr.io/cilium/ci-kernels:${{ matrix.kernel }}" -- ./bpf.test -test.v -test.count=1
+          vimto -sudo -kernel "ghcr.io/cilium/ci-kernels:${{ matrix.kernel }}" \
+            exec -- ./bpf.test -test.v -test.count=1 | tee bpf.log
+          if grep -q "set TCPLENS_BPF_TESTS=1" bpf.log; then
+            echo "::error::eBPF tests were skipped"
+            exit 1
+          fi
