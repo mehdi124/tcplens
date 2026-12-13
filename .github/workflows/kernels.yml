@@ -1,7 +1,7 @@
 name: Kernels
 
 # Loads and attaches every eBPF program, and runs the BPF tests, on each supported kernel
-# series. Each job boots the kernel in a VM with vimto (https://github.com/lmb/vimto) using the
+# series. Each job boots the kernel in a VM with vimto (https://github.com/go-vimto/vimto) using the
 # kernel images that cilium/ebpf tests against (ghcr.io/cilium/ci-kernels).
 
 on:
@@ -44,7 +44,9 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y -qq qemu-system-x86
           sudo chmod 0666 /dev/kvm
-          CGO_ENABLED=0 go install lmb.io/vimto@latest
+          # Pinned: vimto v0.5.0 moved from lmb.io/vimto to github.com/go-vimto/vimto, and @latest of
+          # the old path stopped installing.
+          CGO_ENABLED=0 go install github.com/go-vimto/vimto@v0.5.0
       - name: BPF tests on Linux ${{ matrix.kernel }}
         env:
           TCPLENS_BPF_TESTS: "1"
