@@ -127,7 +127,11 @@ static __always_inline bool over_limit(struct xdp_source *src)
 		w->packets = 1;
 		return 1 > rate_limit;
 	}
-	return __sync_fetch_and_add(&w->packets, 1) + 1 > rate_limit;
+	/* Kernels before 5.12 only have an atomic add that returns nothing, so add, then read.
+	 * Concurrent packets may read each other's increments, which only makes the limit apply a
+	 * packet or two early. */
+	__sync_fetch_and_add(&w->packets, 1);
+	return *(volatile __u64 *)&w->packets > rate_limit;
 }
 
 SEC("xdp")
