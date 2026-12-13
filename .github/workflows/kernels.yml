@@ -44,14 +44,15 @@ jobs:
       - name: BPF tests on Linux ${{ matrix.kernel }}
         env:
           TCPLENS_BPF_TESTS: "1"
-        # -sudo runs the tests as root inside the VM (loading BPF needs it); vimto copies the
-        # environment into the VM. The tests skip without TCPLENS_BPF_TESTS, so fail on a skip
-        # rather than pass without testing anything.
+        # Run the way cilium/ebpf runs vimto: vimto starts go test in the VM, with 2 CPUs and
+        # 1 GiB. -sudo runs the tests as root there (loading BPF needs it), and vimto copies the
+        # environment into the VM. -timeout makes a hang print its goroutines instead of running
+        # into the job timeout silently. The tests skip without TCPLENS_BPF_TESTS, so fail on a
+        # skip rather than pass without testing anything.
         shell: bash # -eo pipefail, so a failing test is not hidden by tee
         run: |
-          go test -c -o bpf.test ./internal/bpf
-          vimto -sudo -kernel "ghcr.io/cilium/ci-kernels:${{ matrix.kernel }}" \
-            exec -- ./bpf.test -test.v -test.count=1 | tee bpf.log
+          vimto -sudo -smp cpus=2 -memory 1G -kernel "ghcr.io/cilium/ci-kernels:${{ matrix.kernel }}" \
+            -- go test -v -count=1 -timeout 5m ./internal/bpf | tee bpf.log
           if grep -q "set TCPLENS_BPF_TESTS=1" bpf.log; then
             echo "::error::eBPF tests were skipped"
             exit 1
