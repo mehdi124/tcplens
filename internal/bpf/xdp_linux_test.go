@@ -50,6 +50,9 @@ func loadTestXDP(t *testing.T, opts XDPOptions) *XDP {
 	requireBPF(t)
 	opts.Interfaces = []string{"lo"}
 	x, err := LoadXDP(opts)
+	if errors.Is(err, ebpf.ErrNotSupported) {
+		t.Skipf("XDP links need Linux 5.9: %v", err) // as docs/features/xdp.md says
+	}
 	if err != nil {
 		t.Fatalf("LoadXDP: %v", err)
 	}

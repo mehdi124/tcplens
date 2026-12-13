@@ -53,14 +53,21 @@ func TestBPFCountsNoSocketDrops(t *testing.T) {
 			}
 			addr := ln.Addr().String()
 			_ = ln.Close()
-			before := dropsByReason(t, p, fam)["no_socket"]
+			before := dropsByReason(t, p, fam)
 			if c, err := net.Dial(fam.network, addr); err == nil {
 				_ = c.Close()
 				t.Fatal("dial to a closed port succeeded")
 			}
 			time.Sleep(50 * time.Millisecond)
-			if got := dropsByReason(t, p, fam)["no_socket"] - before; got < 1 {
-				t.Errorf("no_socket drops = %d, want at least 1 (all: %v)", got, dropsByReason(t, p, fam))
+			after := dropsByReason(t, p, fam)
+			got := after["no_socket"] - before["no_socket"]
+			// Some kernels with drop reasons (5.15 with backports) give tcp_v6_rcv none yet: the
+			// drop is counted, but as not_specified. tcplens reports what the kernel says.
+			if got < 1 && fam.name == "ipv6" && after["not_specified"] > before["not_specified"] {
+				t.Skipf("this kernel drops IPv6 SYNs to closed ports without a reason: %v", after)
+			}
+			if got < 1 {
+				t.Errorf("no_socket drops = %d, want at least 1 (all: %v)", got, after)
 			}
 		})
 	}

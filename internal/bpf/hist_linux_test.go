@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/cilium/ebpf"
+	"github.com/cilium/ebpf/features"
 
 	"github.com/mehdi124/tcplens/internal/hist"
 )
@@ -16,6 +17,10 @@ import (
 // in the same slot as hist.Hist.Record puts it in user space.
 func TestBPFHistogramMatchesGo(t *testing.T) {
 	requireBPF(t)
+	// The test program is a syscall program, which only Linux 5.14+ runs. The agent has none.
+	if err := features.HaveProgramType(ebpf.Syscall); err != nil {
+		t.Skipf("syscall programs: %v", err)
+	}
 
 	var objs histtestObjects
 	if err := loadHisttestObjects(&objs, nil); err != nil {
